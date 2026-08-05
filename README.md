@@ -68,6 +68,14 @@ the same page.
 Working, tested project (ESP8266). The ESP32 pin mapping is defined but
 not yet validated on real hardware.
 
+## Why this project?
+
+This repository contains not only the technical implementation, but also the design philosophy behind it.
+
+➡️ **[Read the Project Philosophy](PHILOSOPHY.md)**
+
+It explains why this project uses simple red/green LEDs instead of presenting only graphs and numbers, and how a little behavioural psychology can help an entire household make smarter energy decisions.
+
 ## Future ideas
 
 See [ROADMAP.md](ROADMAP.md).
