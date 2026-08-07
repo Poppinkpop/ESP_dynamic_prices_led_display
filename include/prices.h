@@ -23,3 +23,9 @@ void fillGaps(float *target);
 // auto-escalation of verbose logging on repeated failures. Called
 // periodically from loop() (see FETCH_INTERVAL_MS).
 void updatePrices();
+
+// Forces an immediate re-fetch of today's (and tomorrow's, if it was already
+// available) prices, bypassing the normal 15-minute fetch interval. Called
+// after a Settings save, so the chart reflects a changed bidding zone or
+// timezone without needing a manual restart.
+void forceRefetchPrices();

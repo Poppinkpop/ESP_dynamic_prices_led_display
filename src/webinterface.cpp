@@ -222,7 +222,8 @@ static String htmlAboutPage() {
 }
 
 // ---- Settings page: compact (mobile-friendly), includes price breakdown,
-// zone-color legend, and (English only) the EPEX bidding zone chooser ----
+// zone-color legend, and the EPEX bidding zone chooser (shown in both NL
+// and EN — see CLAUDE.md, one shared config field regardless of UI language) ----
 static String htmlSettingsPage() {
   String html = htmlHeaderAndNav(t("instellingen", "settings"), "settings");
 
@@ -279,18 +280,30 @@ static String htmlSettingsPage() {
   html += "</fieldset>";
 
   html += "<fieldset><legend>" + t("Regio", "Region") + "</legend>";
-  if (isEnglish()) {
-    html += "<div class='row'><label>EPEX bidding zone</label>";
+  {
+    // Shown in both NL and EN — it's one shared config.bidding_zone field
+    // regardless of which language you set it from (KIS: no per-language
+    // duplication). Previously EN-only, which confusingly let a zone change
+    // made in English silently affect the Dutch UI too — see CLAUDE.md.
+    html += "<div class='row'><label>" + t("EPEX-prijsgebied", "EPEX bidding zone") + "</label>";
     html += "<select name='bidding_zone'>";
-    struct { const char* code; const char* label; } zones[] = {
-      {"NL", "Netherlands (NL)"}, {"BE", "Belgium (BE)"}, {"DE-LU", "Germany/Luxembourg (DE-LU)"},
-      {"FR", "France (FR)"}, {"AT", "Austria (AT)"}, {"DK1", "Denmark West (DK1)"}, {"DK2", "Denmark East (DK2)"},
+    struct { const char* code; const char* labelNl; const char* labelEn; } zones[] = {
+      {"NL", "Nederland (NL)", "Netherlands (NL)"},
+      {"BE", "België (BE)", "Belgium (BE)"},
+      {"DE-LU", "Duitsland/Luxemburg (DE-LU)", "Germany/Luxembourg (DE-LU)"},
+      {"FR", "Frankrijk (FR)", "France (FR)"},
+      {"AT", "Oostenrijk (AT)", "Austria (AT)"},
+      {"DK1", "Denemarken West (DK1)", "Denmark West (DK1)"},
+      {"DK2", "Denemarken Oost (DK2)", "Denmark East (DK2)"},
     };
     for (auto &zone : zones) {
-      html += String("<option value='") + zone.code + "'" + (strcmp(config.bidding_zone, zone.code) == 0 ? " selected" : "") + ">" + zone.label + "</option>";
+      html += String("<option value='") + zone.code + "'" + (strcmp(config.bidding_zone, zone.code) == 0 ? " selected" : "") + ">" + t(zone.labelNl, zone.labelEn) + "</option>";
     }
     html += "</select></div>";
-    html += "<p style='font-size:12px;color:#888;margin:4px 0 0 0;'>EPEX bidding zones only — see the energy-charts.info API for the full zone list if yours isn't in the dropdown.</p>";
+    html += "<p style='font-size:12px;color:#888;margin:4px 0 0 0;'>" + t(
+      "Alleen EPEX-prijsgebieden — zie de energy-charts.info API voor de volledige lijst als jouw gebied er niet bij staat.",
+      "EPEX bidding zones only — see the energy-charts.info API for the full zone list if yours isn't in the dropdown."
+    ) + "</p>";
   }
   {
     // Named presets instead of a raw POSIX TZ string — much friendlier, and
@@ -329,9 +342,22 @@ static String htmlSettingsPage() {
   html += "<input name='mqtt_port' type='number' value='" + String(config.mqtt_port) + "'></div>";
   html += "<div class='row'><label>" + t("P1-topic (Domoticz-uitvoer)", "P1 topic (Domoticz output)") + "</label>";
   html += "<input name='mqtt_topic_p1' value='" + String(config.mqtt_topic_p1) + "'></div>";
-  html += "<p style='font-size:12px;color:#888;margin:4px 0 0 0;'>" + t(
-    "Prijs en prijsgebied worden automatisch gepubliceerd via Home Assistant/Domoticz MQTT Discovery — geen apart topic in te stellen.",
-    "Price and price zone are published automatically via Home Assistant/Domoticz MQTT Discovery — no separate topic to configure."
+  html += "<p style='font-size:12px;color:#888;margin:4px 0 8px 0;'>" + t(
+    "Dit topic wordt alleen gelezen (invoer voor de zonnestroom-override), niet door de ESP gepubliceerd.",
+    "This topic is only read (input for the solar feed-in override), not published by the ESP."
+  ) + "</p>";
+  html += "<p style='font-size:13px;font-weight:bold;margin:10px 0 4px 0;'>" + t("Wat de ESP zelf publiceert:", "What the ESP itself publishes:") + "</p>";
+  html += "<p style='font-size:12px;color:#555;margin:0 0 8px 0;'>" + t(
+    "Automatisch en 'retained' (Home Assistant/Domoticz MQTT Discovery — geen instelling nodig):",
+    "Automatic and retained (Home Assistant/Domoticz MQTT Discovery — no setting needed):"
+  ) + "</p>";
+  html += "<ul style='font-size:12px;color:#555;margin:0 0 8px 0;padding-left:18px;'>";
+  html += "<li><code>esp_led/price/state</code> — " + t("huidige consumentenprijs (ct/kWh)", "current consumer price (ct/kWh)") + "</li>";
+  html += "<li><code>esp_led/price/zone</code> — " + t("huidig prijsgebied (bijv. zone_low, zone_high)", "current price zone (e.g. zone_low, zone_high)") + "</li>";
+  html += "</ul>";
+  html += "<p style='font-size:12px;color:#888;margin:0;'>" + t(
+    "Deze twee topics zijn beschikbaar om af te nemen door andere systemen (bijv. Home Assistant of Domoticz) — er is geen apart topic in te stellen.",
+    "These two topics are available for other systems (e.g. Home Assistant or Domoticz) to consume — there is no separate topic to configure."
   ) + "</p>";
   html += "</fieldset>";
 
@@ -455,9 +481,8 @@ static void handleSettingsSave() {
   if (webServer.hasArg("surcharge_ct"))  config.surcharge_ct  = webServer.arg("surcharge_ct").toFloat();
   if (webServer.hasArg("energy_tax_ct")) config.energy_tax_ct = webServer.arg("energy_tax_ct").toFloat();
 
-  // bidding_zone is only shown in the English UI, but if it's posted (i.e.
-  // the form included it) we still accept it — the setting is one unified
-  // config regardless of which language submitted the form.
+  // bidding_zone is now shown in both the NL and EN UI (one unified field,
+  // no per-language duplication — see CLAUDE.md).
   if (webServer.hasArg("bidding_zone")) strlcpy(config.bidding_zone, webServer.arg("bidding_zone").c_str(), sizeof(config.bidding_zone));
   if (webServer.hasArg("timezone")) {
     strlcpy(config.timezone, webServer.arg("timezone").c_str(), sizeof(config.timezone));
@@ -469,7 +494,8 @@ static void handleSettingsSave() {
   if (webServer.hasArg("mqtt_topic_p1"))  strlcpy(config.mqtt_topic_p1, webServer.arg("mqtt_topic_p1").c_str(), sizeof(config.mqtt_topic_p1));
 
   configSave();
-  mqttClient.disconnect();  // force reconnect + resubscribe (and re-publish discovery) with any new settings
+  forceRefetchPrices();      // always re-fetch on save, so the chart reflects the current settings immediately
+  mqttClient.disconnect();   // force reconnect + resubscribe (and re-publish discovery) with any new settings
 
   webServer.sendHeader("Location", "/settings");
   webServer.send(303);

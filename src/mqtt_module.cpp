@@ -140,8 +140,20 @@ void mqttConnect() {
   Serial.print(":");
   Serial.print(config.mqtt_port);
   Serial.print(" ... ");
+// Client ID must be unique per device — HOSTNAME alone collides when
+  // multiple boards run this same firmware (the broker only allows one
+  // active session per client ID; a second board with the same ID kicks
+  // the first one off, causing a reconnect loop on both). Suffixed with
+  // the last 3 bytes of the MAC address, which is unique per board and
+  // needs no per-board manual configuration.
+  static String mqttClientId = "";
+  if (mqttClientId.length() == 0) {
+    String mac = WiFi.macAddress();
+    mac.replace(":", "");
+    mqttClientId = String(HOSTNAME) + "-" + mac.substring(6);  // e.g. esp-led-AABBCC
+  }
   // No username/password (agreed choice)
-  if (mqttClient.connect(HOSTNAME)) {
+  if (mqttClient.connect(mqttClientId.c_str())) {
     Serial.println("OK");
     mqttClient.subscribe(config.mqtt_topic_p1);
     Serial.print("Subscribed to: ");

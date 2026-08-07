@@ -220,3 +220,11 @@ void updatePrices() {
     }
   }
 }
+
+void forceRefetchPrices() {
+  debugLogAdd("Forcing immediate price re-fetch after Settings save");
+  for (int i = 0; i < QUARTERS_PER_DAY; i++) pricesToday[i] = NAN;
+  for (int i = 0; i < QUARTERS_PER_DAY; i++) pricesTomorrow[i] = NAN;
+  tomorrowAvailable = false;
+  lastFetchAttempt = 0;  // makes loop()'s fetch-due check true on the very next cycle
+}

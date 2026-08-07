@@ -72,11 +72,19 @@ void setup() {
   Serial.println(WiFi.localIP());
   debugLogAdd("WiFi connected, IP=" + WiFi.localIP().toString());
 
-  // ---- mDNS: esp-led.local ----
-  if (MDNS.begin(HOSTNAME)) {
-    Serial.println("mDNS active: " HOSTNAME ".local");
+// ---- mDNS: esp-led-XXXXXX.local ----
+  // Same collision as the MQTT client ID (see mqtt_module.cpp): HOSTNAME
+  // alone is identical across boards running this same firmware, so two
+  // boards would fight over the same "esp-led.local" mDNS record. Suffixed
+  // with the last 3 bytes of the MAC address for a unique, per-board
+  // hostname with no manual per-board configuration needed.
+  String macSuffix = WiFi.macAddress();
+  macSuffix.replace(":", "");
+  String mdnsHostname = String(HOSTNAME) + "-" + macSuffix.substring(6);  // e.g. esp-led-AABBCC
+  if (MDNS.begin(mdnsHostname.c_str())) {
+    Serial.println("mDNS active: " + mdnsHostname + ".local");
     MDNS.addService("http", "tcp", 80);
-    debugLogAdd("mDNS active: " HOSTNAME ".local");
+    debugLogAdd("mDNS active: " + mdnsHostname + ".local");
   } else {
     Serial.println("mDNS start failed (not critical)");
     debugLogAdd("mDNS start failed (not critical)");
