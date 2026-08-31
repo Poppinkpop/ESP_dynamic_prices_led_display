@@ -11,6 +11,7 @@ include/secrets.h
 
 # Local backups / scratch files, not meant for the repo
 backup/
+ESP_dynamic_prices_led_display.code-workspace
 
 *.swp
 *~
