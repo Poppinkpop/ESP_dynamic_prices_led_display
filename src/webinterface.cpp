@@ -62,6 +62,7 @@ static String htmlChartPage() {
   bool haveTime = timeAvailable(now);
 
   String html = htmlHeaderAndNav(t("grafiek", "chart"), "chart");
+  html += "<script>setTimeout(function(){location.reload();},3000);</script>";
 
   static const char* dayNamesNl[] = {"zondag","maandag","dinsdag","woensdag","donderdag","vrijdag","zaterdag"};
   static const char* dayNamesEn[] = {"Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"};
@@ -73,6 +74,8 @@ static String htmlChartPage() {
     const char* dayName = isEnglish() ? dayNamesEn[now.tm_wday] : dayNamesNl[now.tm_wday];
     html += "<p style='font-weight:bold;margin:0 0 8px 0;'>" + String(dayName) + " " + String(dateBuf) + ", " + String(timeBuf) + "</p>";
   }
+
+  html += "<p style='font-weight:bold;margin:0 0 4px 0;'>" + t("Consumentenprijs (incl. btw)", "Consumer price (incl. VAT)") + "</p>";
 
   // Min/max/current consumer price for today, as a simple text line.
   {
@@ -104,8 +107,9 @@ static String htmlChartPage() {
     if (!isnan(pricesToday[i])) {
       float ct = consumerPriceCt(pricesToday[i]);
       float epexCt = pricesToday[i] * 100.0f * (1.0f + config.vat_percent / 100.0f);  // raw exchange price incl. VAT, excl. surcharge/tax
+      float epexExVatCt = pricesToday[i] * 100.0f;  // raw exchange price excl. VAT — voor de tweede grafiek
       Zone z = determineZone(pricesToday[i]);
-      html += "[" + String(ct, 2) + ",'" + String(zoneColor(z)) + "'," + String(epexCt, 2) + "],";
+      html += "[" + String(ct, 2) + ",'" + String(zoneColor(z)) + "'," + String(epexCt, 2) + "," + String(epexExVatCt, 2) + "],";
     } else {
       html += "null,";
     }
@@ -150,6 +154,62 @@ static String htmlChartPage() {
   html += t("Weergave per kwartier. Het onderste (felle) deel van elke staaf is de kale beursprijs incl. btw; het bovenste (subtielere) deel is toeslag en energiebelasting. Zwart omrand is huidig kwartier.",
             "Display per quarter-hour. The bottom (intense) part of each bar is the raw exchange price incl. VAT; the top (subtler) part is surcharge and energy tax. Black outline marks the current quarter-hour.");
   html += "</p>";
+
+  // ---- Tweede grafiek: alleen EPEX-prijs excl. btw, met zichtbare nullijn
+  // (kale beursprijs gaat vaker negatief dan de consumentenprijs, die door
+  // toeslag+belasting meestal wordt opgehoogd) ----
+  html += "<p style='font-weight:bold;margin:18px 0 4px 0;'>" + t("EPEX-prijs (excl. btw)", "EPEX price (excl. VAT)") + "</p>";
+
+  // Min/max/current EPEX price excl. VAT for today, zelfde stijl als bovenaan.
+  {
+    float minExVat = NAN, maxExVat = NAN, currentExVat = NAN;
+    for (int i = 0; i < QUARTERS_PER_DAY; i++) {
+      if (isnan(pricesToday[i])) continue;
+      float exVat = pricesToday[i] * 100.0f;  // raw exchange price excl. VAT, ct/kWh
+      if (isnan(minExVat) || exVat < minExVat) minExVat = exVat;
+      if (isnan(maxExVat) || exVat > maxExVat) maxExVat = exVat;
+    }
+    if (haveTime && !isnan(pricesToday[quarterIndex(now)])) {
+      currentExVat = pricesToday[quarterIndex(now)] * 100.0f;
+    }
+    if (!isnan(minExVat)) {
+      html += "<p style='font-size:14px;margin:0 0 8px 0;'>";
+      if (!isnan(currentExVat)) html += t("Nu: ", "Now: ") + "<b>" + String(currentExVat, 1) + " ct/kWh</b> &nbsp;·&nbsp; ";
+      html += t("Laagste: ", "Lowest: ") + String(minExVat, 1) + " ct/kWh &nbsp;·&nbsp; " + t("Hoogste: ", "Highest: ") + String(maxExVat, 1) + " ct/kWh";
+      html += "</p>";
+    }
+  }
+
+  html += "<canvas id='chartEpex' width='480' height='120' style='width:100%;background:#fafafa;border-radius:6px;'></canvas>";
+  html += "<div style='display:flex;justify-content:space-between;color:#888;font-size:12px;padding:0 2px;'>";
+  html += "<span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>";
+  html += "<script>";
+  html += "const cE=document.getElementById('chartEpex');const ctxE=cE.getContext('2d');";
+  html += "const validE=quarters.filter(k=>k!==null);";
+  html += "if(validE.length>0){";
+  html += "const epexVals=validE.map(k=>k[3]);";
+  html += "const minE=Math.min(...epexVals);const maxE=Math.max(...epexVals);";
+  html += "const rangeE=(maxE-minE)||0.001;";
+  html += "const barWidthE=cE.width/quarters.length;";
+  html += "const zeroY=cE.height-((0-minE)/rangeE)*cE.height;";
+  html += "quarters.forEach((k,i)=>{if(k===null)return;";
+  html += "const yVal=cE.height-((k[3]-minE)/rangeE)*cE.height;";
+  html += "const y=Math.min(yVal,zeroY);const h=Math.max(1,Math.abs(zeroY-yVal));";
+  html += "ctxE.fillStyle=k[1];ctxE.globalAlpha=0.80;";
+  html += "ctxE.fillRect(i*barWidthE,y,barWidthE-1,h);ctxE.globalAlpha=1;";
+  html += "if(i===currentQuarter){ctxE.strokeStyle='#000';ctxE.lineWidth=2;";
+  html += "ctxE.strokeRect(i*barWidthE,y,barWidthE-1,h);}";
+  html += "});";
+  html += "ctxE.strokeStyle='#999';ctxE.lineWidth=1;ctxE.beginPath();";
+  html += "ctxE.moveTo(0,zeroY);ctxE.lineTo(cE.width,zeroY);ctxE.stroke();";
+  html += "ctxE.fillStyle='#888';ctxE.font='11px Arial';ctxE.fillText('0',2,zeroY-2);";
+  html += "}else{ctxE.fillText('" + t("Nog geen prijsdata beschikbaar", "No price data available yet") + "',10,60);}";
+  html += "</script>";
+
+  html += "<p style='color:#888;font-size:12px;margin-top:8px;'>" + t(
+    "Kale beursprijs excl. btw, per kwartier. De nullijn is zichtbaar zodat negatieve prijzen onder de as uitsteken.",
+    "Raw exchange price excl. VAT, per quarter-hour. The zero line is shown so negative prices extend below the axis."
+  ) + "</p>";
 
   html += "</body></html>";
   return html;

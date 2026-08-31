@@ -12,14 +12,12 @@ ESP_LED + dzVents/Domoticz setup — no Domoticz dependency for prices or
 LED logic.
 
 ## File structure
+include/.h - declarations only (extern globals + prototypes)
+src/.cpp - implementation, one .cpp per .h of the same name
+main.cpp - only setup()/loop(), orchestrates the modules
+backup/ - old monolithic main.cpp versions, not maintained
+secrets.h - WIFI_SSID/WIFI_WACHTWOORD, gitignored; copy from secrets.h.example
 
-```
-include/*.h   - declarations only (extern globals + prototypes)
-src/*.cpp     - implementation, one .cpp per .h of the same name
-main.cpp      - only setup()/loop(), orchestrates the modules
-backup/       - old monolithic main.cpp versions, not maintained
-secrets.h     - WIFI_SSID/WIFI_WACHTWOORD, gitignored; copy from secrets.h.example
-```
 
 Modules: `debug_log`, `config`, `time_utils`, `prices`, `led_logic`,
 `mqtt_module`, `wifi_connection`, `webinterface`. Each under ~400 lines.
@@ -44,6 +42,10 @@ publishing while in fallback. Not a header cycle, just cross-`.cpp` reads.
 - **Five price zones** (configurable thresholds) drive both LED and chart
   color. `zoneName()` values are stable English identifiers, not
   translated — so MQTT dashboards don't break on a UI language switch.
+- **Blink interval** 1500ms (`BLINK_INTERVAL_MS` in `led_logic.cpp`),
+  shared by both blinking zones (`zone_negative` green blink and
+  `zone_very_high` red blink). Was 2000ms; changed because 2s was too
+  slow to register at a glance.
 - **EPEX bidding zone** (`config.bidding_zone`) passed as `bzn` to
   energy-charts.info. EPEX-only scope; non-EPEX markets (UK/Nord
   Pool/US) would need a different API. Zone dropdown shown in **both**
@@ -106,11 +108,20 @@ ESP8266: red=D6/GPIO12, green=D7/GPIO13. ESP32: red=GPIO25, green=GPIO26
 
 ## Web interface (`webinterface.cpp`, 4 tabs, bilingual)
 
-- **Chart** (`/`, default once ready): canvas day chart, date/day/time
-  header, min/max/current price. Bars are two stacked segments per
-  quarter: bottom = raw EPEX incl. VAT (~95% opacity), top = surcharge+tax
-  (~35%), split fraction computed per bar from its own epexCt/consumerCt
-  ratio (an earlier day-relative-opacity version was tried and rejected).
+- **Chart** (`/`, default once ready): date/day/time header, then the
+  top chart — labeled "Consumentenprijs (incl. btw)", min/max/current
+  price. Bars are two stacked segments per quarter: bottom = raw EPEX
+  incl. VAT (~95% opacity), top = surcharge+tax (~35%), split fraction
+  computed per bar from its own epexCt/consumerCt ratio (an earlier
+  day-relative-opacity version was tried and rejected). Below it, a
+  second, smaller chart (120px vs 200px) labeled "EPEX-prijs (excl.
+  btw)": zone-colored bars of the raw EPEX price ex-VAT per quarter,
+  its own min/max/current caption, and a visible zero line so negative
+  prices extend below the axis (raw EPEX dips negative more often than
+  the consumer price, which surcharge+tax usually push positive). The
+  Chart page auto-refreshes every 30s via a JS `setTimeout(location.
+  reload())` — scoped to this page only, so Settings/Debug don't reload
+  mid-edit.
 - **About** (`/about`): condensed LED/zone/solar/hardware explainer +
   links to README/PHILOSOPHY on GitHub.
 - **Settings** (`/settings`): language; price zone thresholds with color

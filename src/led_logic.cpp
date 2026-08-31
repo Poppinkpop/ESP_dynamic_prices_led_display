@@ -8,7 +8,7 @@
 bool redOn = false, greenOn = false;
 bool redBlink = false, greenBlink = false;
 static unsigned long lastBlinkToggle = 0;
-static const unsigned long BLINK_INTERVAL_MS = 2000;  // slow blink, as agreed
+static const unsigned long BLINK_INTERVAL_MS = 1500;  // slow blink, as agreed
 static bool blinkState = false;
 
 bool fallbackMode = false;
