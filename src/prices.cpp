@@ -49,8 +49,9 @@ bool fetchPrices(const String &date, float *target) {
 
   Serial.print("Fetching: ");
   Serial.println(url);
-  debugLogAdd("Free heap before connect: " + String((unsigned)ESP.getFreeHeap()) + " bytes");
-
+  //debugLogAdd("Free heap before connect: " + String((unsigned)ESP.getFreeHeap()) + " bytes");
+  debugLogAdd("Free heap before connect: " + String((unsigned)ESP.getFreeHeap()) + 
+            " bytes, largest block: " + String((unsigned)ESP.getMaxFreeBlockSize()) + " bytes");
   WiFiClient *netClient = client.get();
   if (!netClient->connect("api.energy-charts.info", 443)) {
     Serial.println("Connecting to energy-charts.info failed");
@@ -97,8 +98,9 @@ bool fetchPrices(const String &date, float *target) {
     }
     if (line == "\r") break;
   }
-  debugLogVerboseAdd("Free heap after headers, before JSON parse: " + String((unsigned)ESP.getFreeHeap()) + " bytes");
-
+  //debugLogVerboseAdd("Free heap after headers, before JSON parse: " + String((unsigned)ESP.getFreeHeap()) + " bytes");
+  debugLogAdd("Free heap before connect: " + String((unsigned)ESP.getFreeHeap()) + 
+            " bytes, largest block: " + String((unsigned)ESP.getMaxFreeBlockSize()) + " bytes");
   // JSON filter: only parse unix_seconds and price, saves a lot of memory
   JsonDocument filter;
   filter["unix_seconds"] = true;
