@@ -36,6 +36,7 @@ void configLoad() {
   config.threshold_mid      = doc["threshold_mid"]      | config.threshold_mid;
   config.threshold_high     = doc["threshold_high"]     | config.threshold_high;
   config.solar_feedin_threshold_watt = doc["solar_feedin_threshold_watt"] | config.solar_feedin_threshold_watt;
+  config.cheapest_hours_count = doc["cheapest_hours_count"] | config.cheapest_hours_count;
 
   config.vat_percent   = doc["vat_percent"]   | config.vat_percent;
   config.surcharge_ct  = doc["surcharge_ct"]  | config.surcharge_ct;
@@ -58,6 +59,7 @@ void configSave() {
   doc["threshold_mid"]      = config.threshold_mid;
   doc["threshold_high"]     = config.threshold_high;
   doc["solar_feedin_threshold_watt"] = config.solar_feedin_threshold_watt;
+  doc["cheapest_hours_count"] = config.cheapest_hours_count;
 
   doc["vat_percent"]   = config.vat_percent;
   doc["surcharge_ct"]  = config.surcharge_ct;

@@ -9,13 +9,18 @@
 
 WebServerType webServer(80);
 
+// Cheapest-block chart highlight: a subtle, distinct shade of green so it
+// doesn't read as one of the zone-color greens (#66bb6a/#00c853) used by
+// the bars themselves.
+static const char* CHEAPEST_BLOCK_COLOR = "#4db6ac";
+
 // Tiny inline translation helper — returns the Dutch or English string
 // depending on config.ui_language. Deliberately simple (no string table):
 // this project has a handful of pages, not a large app, so an inline t()
 // call at each label is easier to read and maintain than an indirection
 // layer. See CLAUDE.md for why this was chosen over a bigger i18n library.
 static bool isEnglish() { return config.ui_language[0] == 'e'; }
-static String t(const char* nl, const char* en) { return isEnglish() ? String(en) : String(nl); }
+static String t(const __FlashStringHelper* nl, const __FlashStringHelper* en) { return isEnglish() ? String(en) : String(nl); }
 
 // Determines whether all startup dependencies are ready. Until they are, "/"
 // shows the Debug page instead of the chart — see handleRoot().
@@ -26,33 +31,65 @@ static bool allSystemsReady() {
 
 // Shared <head> + navigation (4 tabs), to avoid duplicating this across pages.
 static String htmlHeaderAndNav(const String& title, const String& activePage) {
-  String html = "<!DOCTYPE html><html><head><meta charset='UTF-8'>";
-  html += "<meta name='viewport' content='width=device-width,initial-scale=1'>";
-  html += "<title>esp-price-led — " + title + "</title>";
-  html += "<style>body{font-family:Arial;max-width:520px;margin:16px auto;padding:0 12px;font-size:15px;}";
-  html += "h2{margin:0 0 8px 0;}";
-  html += "label{display:block;margin-top:10px;font-weight:bold;}";
-  html += "input,select{width:100%;padding:5px;box-sizing:border-box;}";
-  html += "button{margin-top:14px;padding:8px 18px;}";
-  html += ".status{background:#f4f4f4;padding:10px;border-radius:6px;margin-bottom:12px;font-size:14px;}";
-  html += "nav{margin-bottom:12px;border-bottom:1px solid #ddd;padding-bottom:8px;}";
-  html += "nav a{margin-right:14px;text-decoration:none;color:#1565c0;font-weight:bold;font-size:14px;}";
-  html += "nav a.active{color:#000;text-decoration:underline;}";
-  html += ".row{display:flex;align-items:center;justify-content:space-between;margin-top:6px;gap:8px;}";
-  html += ".row label{flex:1;font-weight:normal;margin:0;font-size:14px;display:flex;align-items:center;}";
-  html += ".row input,.row select{flex:0 0 150px;width:150px;margin:0;padding:5px;}";
-  html += "fieldset{margin-top:14px;border:1px solid #ddd;border-radius:6px;}";
-  html += "legend{font-weight:bold;padding:0 6px;}";
-  html += ".swatch{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;flex:none;}";
-  html += "</style></head><body>";
-  html += "<h2>esp-price-led</h2>";
-  html += "<nav>";
-  html += "<a href='/'"         + String(activePage == "chart"    ? " class='active'" : "") + ">" + t("Grafiek", "Chart") + "</a>";
-  html += "<a href='/about'"    + String(activePage == "about"    ? " class='active'" : "") + ">" + t("Uitleg", "About") + "</a>";
-  html += "<a href='/settings'" + String(activePage == "settings" ? " class='active'" : "") + ">" + t("Instellingen", "Settings") + "</a>";
-  html += "<a href='/debug'"    + String(activePage == "debug"    ? " class='active'" : "") + ">Debug</a>";
-  html += "</nav>";
+  String html = F("<!DOCTYPE html><html><head><meta charset='UTF-8'>");
+  html += F("<meta name='viewport' content='width=device-width,initial-scale=1'>");
+  html += F("<title>esp-price-led — ") + title + F("</title>");
+  html += F("<style>body{font-family:Arial;max-width:520px;margin:16px auto;padding:0 12px;font-size:15px;}");
+  html += F("h2{margin:0 0 8px 0;}");
+  html += F("label{display:block;margin-top:10px;font-weight:bold;}");
+  html += F("input,select{width:100%;padding:5px;box-sizing:border-box;}");
+  html += F("button{margin-top:14px;padding:8px 18px;}");
+  html += F(".status{background:#f4f4f4;padding:10px;border-radius:6px;margin-bottom:12px;font-size:14px;}");
+  html += F("nav{margin-bottom:12px;border-bottom:1px solid #ddd;padding-bottom:8px;}");
+  html += F("nav a{margin-right:14px;text-decoration:none;color:#1565c0;font-weight:bold;font-size:14px;}");
+  html += F("nav a.active{color:#000;text-decoration:underline;}");
+  html += F(".row{display:flex;align-items:center;justify-content:space-between;margin-top:6px;gap:8px;}");
+  html += F(".row label{flex:1;font-weight:normal;margin:0;font-size:14px;display:flex;align-items:center;}");
+  html += F(".row input,.row select{flex:0 0 150px;width:150px;margin:0;padding:5px;}");
+  html += F("fieldset{margin-top:14px;border:1px solid #ddd;border-radius:6px;}");
+  html += F("legend{font-weight:bold;padding:0 6px;}");
+  html += F(".swatch{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;flex:none;}");
+  html += F(".tooltip{position:fixed;display:none;background:#222;color:#fff;padding:4px 8px;border-radius:4px;font-size:12px;pointer-events:none;z-index:10;white-space:nowrap;}");
+  html += F("</style></head><body>");
+  html += F("<h2>esp-price-led</h2>");
+  html += F("<nav>");
+  html += F("<a href='/'")         + String(activePage == F("chart")    ? F(" class='active'") : F("")) + F(">") + t(F("Grafiek"), F("Chart")) + F("</a>");
+  html += F("<a href='/about'")    + String(activePage == F("about")    ? F(" class='active'") : F("")) + F(">") + t(F("Uitleg"), F("About")) + F("</a>");
+  html += F("<a href='/settings'") + String(activePage == F("settings") ? F(" class='active'") : F("")) + F(">") + t(F("Instellingen"), F("Settings")) + F("</a>");
+  html += F("<a href='/debug'")    + String(activePage == F("debug")    ? F(" class='active'") : F("")) + F(">Debug</a>");
+  html += F("</nav>");
   return html;
+}
+
+// Formats a quarter-hour index (see QUARTERS_PER_DAY) as "HH:MM".
+static String quarterTimeString(int idx) {
+  char buf[8];
+  snprintf(buf, sizeof(buf), "%02d:%02d", idx / 4, (idx % 4) * 15);
+  return String(buf);
+}
+
+// Finds the cheapest contiguous block of config.cheapest_hours_count hours
+// (by consumer price, summed over its quarters) within today's prices.
+// Returns the block's start quarter-index, or -1 if the feature is off
+// (count == 0) or there's no window with a fully valid (non-NaN) price for
+// every quarter — e.g. before today's prices have loaded.
+static int cheapestBlockStart() {
+  int windowQuarters = config.cheapest_hours_count * 4;
+  if (windowQuarters <= 0 || windowQuarters > QUARTERS_PER_DAY) return -1;
+
+  float bestSum = NAN;
+  int bestStart = -1;
+  for (int start = 0; start <= QUARTERS_PER_DAY - windowQuarters; start++) {
+    float sum = 0;
+    bool valid = true;
+    for (int i = start; i < start + windowQuarters; i++) {
+      if (isnan(pricesToday[i])) { valid = false; break; }
+      sum += consumerPriceCt(pricesToday[i]);
+    }
+    if (!valid) continue;
+    if (isnan(bestSum) || sum < bestSum) { bestSum = sum; bestStart = start; }
+  }
+  return bestStart;
 }
 
 // ---- Chart page (default tab): the chart itself + a short caption, day/date
@@ -61,21 +98,27 @@ static String htmlChartPage() {
   struct tm now;
   bool haveTime = timeAvailable(now);
 
-  String html = htmlHeaderAndNav(t("grafiek", "chart"), "chart");
-  html += "<script>setTimeout(function(){location.reload();},3000);</script>";
-
-  static const char* dayNamesNl[] = {"zondag","maandag","dinsdag","woensdag","donderdag","vrijdag","zaterdag"};
-  static const char* dayNamesEn[] = {"Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"};
+  String html = htmlHeaderAndNav(t(F("grafiek"), F("chart")), F("chart"));
+  // Periodic reload keeps the current-quarter marker accurate on a screen
+  // that's always visible (e.g. a wall-mounted display) — visibilitychange
+  // alone never fires there, so the page would otherwise freeze on whatever
+  // quarter it happened to load on.
+  html += F("<script>setInterval(function(){location.reload();},30000);");
+  html += F("document.addEventListener('visibilitychange',function(){if(!document.hidden){location.reload();}});</script>");
+  static const __FlashStringHelper* dayNamesNl[] = {F("zondag"),F("maandag"),F("dinsdag"),F("woensdag"),F("donderdag"),F("vrijdag"),F("zaterdag")};
+  static const __FlashStringHelper* dayNamesEn[] = {F("Sunday"),F("Monday"),F("Tuesday"),F("Wednesday"),F("Thursday"),F("Friday"),F("Saturday")};
   if (haveTime) {
     char dateBuf[16];
     char timeBuf[8];
     snprintf(dateBuf, sizeof(dateBuf), "%02d-%02d-%04d", now.tm_mday, now.tm_mon + 1, now.tm_year + 1900);
     snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d", now.tm_hour, now.tm_min);
-    const char* dayName = isEnglish() ? dayNamesEn[now.tm_wday] : dayNamesNl[now.tm_wday];
-    html += "<p style='font-weight:bold;margin:0 0 8px 0;'>" + String(dayName) + " " + String(dateBuf) + ", " + String(timeBuf) + "</p>";
+    const __FlashStringHelper* dayName = isEnglish() ? dayNamesEn[now.tm_wday] : dayNamesNl[now.tm_wday];
+    html += F("<p style='font-weight:bold;margin:0 0 8px 0;'>") + String(dayName) + F(" ") + String(dateBuf) + F(", ") + String(timeBuf) + F("</p>");
   }
 
-  html += "<p style='font-weight:bold;margin:0 0 4px 0;'>" + t("Consumentenprijs (incl. btw)", "Consumer price (incl. VAT)") + "</p>";
+  html += F("<div id='tipTop' class='tooltip'></div><div id='tipBottom' class='tooltip'></div>");
+
+  html += F("<p style='font-weight:bold;margin:0 0 4px 0;'>") + t(F("Consumentenprijs (incl. btw)"), F("Consumer price (incl. VAT)")) + F("</p>");
 
   // Min/max/current consumer price for today, as a simple text line.
   {
@@ -90,42 +133,57 @@ static String htmlChartPage() {
       currentCt = consumerPriceCt(pricesToday[quarterIndex(now)]);
     }
     if (!isnan(minCt)) {
-      html += "<p style='font-size:14px;margin:0 0 8px 0;'>";
-      if (!isnan(currentCt)) html += t("Nu: ", "Now: ") + "<b>" + String(currentCt, 1) + " ct/kWh</b> &nbsp;·&nbsp; ";
-      html += t("Laagste: ", "Lowest: ") + String(minCt, 1) + " ct/kWh &nbsp;·&nbsp; " + t("Hoogste: ", "Highest: ") + String(maxCt, 1) + " ct/kWh";
-      html += "</p>";
+      html += F("<p style='font-size:14px;margin:0 0 8px 0;'>");
+      if (!isnan(currentCt)) html += t(F("Nu: "), F("Now: ")) + F("<b>") + String(currentCt, 1) + F(" ct/kWh</b> &nbsp;·&nbsp; ");
+      html += t(F("Laagste: "), F("Lowest: ")) + String(minCt, 1) + F(" ct/kWh &nbsp;·&nbsp; ") + t(F("Hoogste: "), F("Highest: ")) + String(maxCt, 1) + F(" ct/kWh");
+      html += F("</p>");
     }
   }
 
-  html += "<canvas id='chart' width='480' height='200' style='width:100%;background:#fafafa;border-radius:6px;'></canvas>";
-  html += "<div style='display:flex;justify-content:space-between;color:#888;font-size:12px;padding:0 2px;'>";
-  html += "<span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>";
+  int cheapestStart = cheapestBlockStart();
+  int cheapestWindowQuarters = config.cheapest_hours_count * 4;
+  if (cheapestStart >= 0) {
+    html += F("<p style='font-size:14px;margin:0 0 8px 0;'>") + t(F("Goedkoopste blok: "), F("Cheapest block: ")) +
+            F("<span class='swatch' style='background:") + CHEAPEST_BLOCK_COLOR + F(";vertical-align:middle;'></span>") +
+            F("<b>") + quarterTimeString(cheapestStart) + F("–") + quarterTimeString(cheapestStart + cheapestWindowQuarters) + F("</b></p>");
+  }
 
-  html += "<script>";
-  html += "const quarters=[";
+  html += F("<canvas id='chart' width='480' height='200' style='width:100%;background:#fafafa;border-radius:6px;'></canvas>");
+  html += F("<div style='display:flex;justify-content:space-between;color:#888;font-size:12px;padding:0 2px;'>");
+  html += F("<span>0</span><span>3</span><span>6</span><span>9</span><span>12</span><span>15</span><span>18</span><span>21</span><span>24</span></div>");
+
+  html += F("<script>");
+  html += F("const quarters=[");
   for (int i = 0; i < QUARTERS_PER_DAY; i++) {
     if (!isnan(pricesToday[i])) {
       float ct = consumerPriceCt(pricesToday[i]);
       float epexCt = pricesToday[i] * 100.0f * (1.0f + config.vat_percent / 100.0f);  // raw exchange price incl. VAT, excl. surcharge/tax
       float epexExVatCt = pricesToday[i] * 100.0f;  // raw exchange price excl. VAT — voor de tweede grafiek
       Zone z = determineZone(pricesToday[i]);
-      html += "[" + String(ct, 2) + ",'" + String(zoneColor(z)) + "'," + String(epexCt, 2) + "," + String(epexExVatCt, 2) + "],";
+      html += F("[") + String(ct, 2) + F(",'") + String(zoneColor(z)) + F("',") + String(epexCt, 2) + F(",") + String(epexExVatCt, 2) + F("],");
     } else {
-      html += "null,";
+      html += F("null,");
     }
   }
-  html += "];";
-  html += "const currentQuarter=" + String(haveTime ? quarterIndex(now) : -1) + ";";
-  html += "const c=document.getElementById('chart');const ctx=c.getContext('2d');";
-  html += "const valid=quarters.filter(k=>k!==null);";
-  html += "if(valid.length>0){";
-  html += "const prices=valid.map(k=>k[0]);";
-  html += "const min=Math.min(...prices,0);const max=Math.max(...prices);";
+  html += F("];");
+  html += F("const currentQuarter=") + String(haveTime ? quarterIndex(now) : -1) + F(";");
+  html += F("const cheapestStart=") + String(cheapestStart) + F(";const cheapestQuarters=") + String(cheapestWindowQuarters) + F(";");
+  html += F("const c=document.getElementById('chart');const ctx=c.getContext('2d');");
+  html += F("const valid=quarters.filter(k=>k!==null);");
+  html += F("if(valid.length>0){");
+  html += F("const prices=valid.map(k=>k[0]);");
+  html += F("const min=Math.min(...prices,0);const max=Math.max(...prices);");
   // Bar opacity reflects the raw exchange price (incl. VAT) within today's range:
   // darker/more intense = relatively higher exchange price, lighter = relatively lower.
   // Zone color (hue) still shows the consumer-price zone; this adds a second dimension
   // without a second chart.
-  html += "const barWidth=c.width/quarters.length;";
+  html += F("const barWidth=c.width/quarters.length;");
+  // Cheapest-block highlight: a subtle green band behind the bars, spanning
+  // the full canvas height, drawn once before the bars so it only shows
+  // through the gap above each bar (bars themselves are opaque). Distinct
+  // from the black current-quarter outline so the two markings don't clash.
+  html += F("if(cheapestStart>=0){ctx.fillStyle='") + String(CHEAPEST_BLOCK_COLOR) + F("';ctx.globalAlpha=0.18;");
+  html += F("ctx.fillRect(cheapestStart*barWidth,0,cheapestQuarters*barWidth,c.height);ctx.globalAlpha=1;}");
   // Each bar is split into two stacked segments, proportional to how the
   // consumer price is built up (ct = epexCt + surcharge + tax): the bottom
   // segment (raw exchange price incl. VAT) drawn fairly intense, the top
@@ -133,32 +191,32 @@ static String htmlChartPage() {
   // fraction is computed per bar from its own values, so it's correct
   // regardless of how the bar's total height was scaled against the day's
   // min/max above.
-  html += "quarters.forEach((k,i)=>{if(k===null)return;";
-  html += "const barHeight=(k[0]-min)/(max-min+0.001)*(c.height-20);";
-  html += "const epexFraction=k[0]>0?Math.max(0,Math.min(1,k[2]/k[0])):0;";
-  html += "const epexHeight=barHeight*epexFraction;";
-  html += "const barTop=c.height-barHeight;";
-  html += "ctx.fillStyle=k[1];";
-  html += "ctx.globalAlpha=0.80;";
-  html += "ctx.fillRect(i*barWidth,barTop,barWidth-1,barHeight-epexHeight);";
-  html += "ctx.globalAlpha=1.0;";
-  html += "ctx.fillRect(i*barWidth,c.height-epexHeight,barWidth-1,epexHeight);";
-  html += "ctx.globalAlpha=1;";
-  html += "if(i===currentQuarter){ctx.strokeStyle='#000';ctx.lineWidth=2;";
-  html += "ctx.strokeRect(i*barWidth,barTop,barWidth-1,barHeight);}";
-  html += "});";
-  html += "}else{ctx.fillText('" + t("Nog geen prijsdata beschikbaar", "No price data available yet") + "',10,100);}";
-  html += "</script>";
+  html += F("quarters.forEach((k,i)=>{if(k===null)return;");
+  html += F("const barHeight=(k[0]-min)/(max-min+0.001)*(c.height-20);");
+  html += F("const epexFraction=k[0]>0?Math.max(0,Math.min(1,k[2]/k[0])):0;");
+  html += F("const epexHeight=barHeight*epexFraction;");
+  html += F("const barTop=c.height-barHeight;");
+  html += F("ctx.fillStyle=k[1];");
+  html += F("ctx.globalAlpha=0.80;");
+  html += F("ctx.fillRect(i*barWidth,barTop,barWidth-1,barHeight-epexHeight);");
+  html += F("ctx.globalAlpha=1.0;");
+  html += F("ctx.fillRect(i*barWidth,c.height-epexHeight,barWidth-1,epexHeight);");
+  html += F("ctx.globalAlpha=1;");
+  html += F("if(i===currentQuarter){ctx.strokeStyle='#000';ctx.lineWidth=2;");
+  html += F("ctx.strokeRect(i*barWidth,barTop,barWidth-1,barHeight);}");
+  html += F("});");
+  html += F("}else{ctx.fillText('") + t(F("Nog geen prijsdata beschikbaar"), F("No price data available yet")) + F("',10,100);}");
+  html += F("</script>");
 
-  html += "<p style='color:#888;font-size:12px;margin-top:8px;'>";
-  html += t("Weergave per kwartier. Het onderste (felle) deel van elke staaf is de kale beursprijs incl. btw; het bovenste (subtielere) deel is toeslag en energiebelasting. Zwart omrand is huidig kwartier.",
-            "Display per quarter-hour. The bottom (intense) part of each bar is the raw exchange price incl. VAT; the top (subtler) part is surcharge and energy tax. Black outline marks the current quarter-hour.");
-  html += "</p>";
+  html += F("<p style='color:#888;font-size:12px;margin-top:8px;'>");
+  html += t(F("Consumentenprijs per kwartier, incl. btw. Tik of hover voor de prijs."),
+            F("Consumer price per quarter-hour, incl. VAT. Tap or hover for the price."));
+  html += F("</p>");
 
   // ---- Tweede grafiek: alleen EPEX-prijs excl. btw, met zichtbare nullijn
   // (kale beursprijs gaat vaker negatief dan de consumentenprijs, die door
   // toeslag+belasting meestal wordt opgehoogd) ----
-  html += "<p style='font-weight:bold;margin:18px 0 4px 0;'>" + t("EPEX-prijs (excl. btw)", "EPEX price (excl. VAT)") + "</p>";
+  html += F("<p style='font-weight:bold;margin:18px 0 4px 0;'>") + t(F("EPEX-prijs (excl. btw)"), F("EPEX price (excl. VAT)")) + F("</p>");
 
   // Min/max/current EPEX price excl. VAT for today, zelfde stijl als bovenaan.
   {
@@ -173,111 +231,158 @@ static String htmlChartPage() {
       currentExVat = pricesToday[quarterIndex(now)] * 100.0f;
     }
     if (!isnan(minExVat)) {
-      html += "<p style='font-size:14px;margin:0 0 8px 0;'>";
-      if (!isnan(currentExVat)) html += t("Nu: ", "Now: ") + "<b>" + String(currentExVat, 1) + " ct/kWh</b> &nbsp;·&nbsp; ";
-      html += t("Laagste: ", "Lowest: ") + String(minExVat, 1) + " ct/kWh &nbsp;·&nbsp; " + t("Hoogste: ", "Highest: ") + String(maxExVat, 1) + " ct/kWh";
-      html += "</p>";
+      html += F("<p style='font-size:14px;margin:0 0 8px 0;'>");
+      if (!isnan(currentExVat)) html += t(F("Nu: "), F("Now: ")) + F("<b>") + String(currentExVat, 1) + F(" ct/kWh</b> &nbsp;·&nbsp; ");
+      html += t(F("Laagste: "), F("Lowest: ")) + String(minExVat, 1) + F(" ct/kWh &nbsp;·&nbsp; ") + t(F("Hoogste: "), F("Highest: ")) + String(maxExVat, 1) + F(" ct/kWh");
+      html += F("</p>");
     }
   }
 
-  html += "<canvas id='chartEpex' width='480' height='120' style='width:100%;background:#fafafa;border-radius:6px;'></canvas>";
-  html += "<div style='display:flex;justify-content:space-between;color:#888;font-size:12px;padding:0 2px;'>";
-  html += "<span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>";
-  html += "<script>";
-  html += "const cE=document.getElementById('chartEpex');const ctxE=cE.getContext('2d');";
-  html += "const validE=quarters.filter(k=>k!==null);";
-  html += "if(validE.length>0){";
-  html += "const epexVals=validE.map(k=>k[3]);";
-  html += "const minE=Math.min(...epexVals);const maxE=Math.max(...epexVals);";
-  html += "const rangeE=(maxE-minE)||0.001;";
-  html += "const barWidthE=cE.width/quarters.length;";
-  html += "const zeroY=cE.height-((0-minE)/rangeE)*cE.height;";
-  html += "quarters.forEach((k,i)=>{if(k===null)return;";
-  html += "const yVal=cE.height-((k[3]-minE)/rangeE)*cE.height;";
-  html += "const y=Math.min(yVal,zeroY);const h=Math.max(1,Math.abs(zeroY-yVal));";
-  html += "ctxE.fillStyle=k[1];ctxE.globalAlpha=0.80;";
-  html += "ctxE.fillRect(i*barWidthE,y,barWidthE-1,h);ctxE.globalAlpha=1;";
-  html += "if(i===currentQuarter){ctxE.strokeStyle='#000';ctxE.lineWidth=2;";
-  html += "ctxE.strokeRect(i*barWidthE,y,barWidthE-1,h);}";
-  html += "});";
-  html += "ctxE.strokeStyle='#999';ctxE.lineWidth=1;ctxE.beginPath();";
-  html += "ctxE.moveTo(0,zeroY);ctxE.lineTo(cE.width,zeroY);ctxE.stroke();";
-  html += "ctxE.fillStyle='#888';ctxE.font='11px Arial';ctxE.fillText('0',2,zeroY-2);";
-  html += "}else{ctxE.fillText('" + t("Nog geen prijsdata beschikbaar", "No price data available yet") + "',10,60);}";
-  html += "</script>";
+  html += F("<canvas id='chartEpex' width='480' height='120' style='width:100%;background:#fafafa;border-radius:6px;'></canvas>");
+  html += F("<div style='display:flex;justify-content:space-between;color:#888;font-size:12px;padding:0 2px;'>");
+  html += F("<span>0</span><span>3</span><span>6</span><span>9</span><span>12</span><span>15</span><span>18</span><span>21</span><span>24</span></div>");
+  html += F("<script>");
+  html += F("const cE=document.getElementById('chartEpex');const ctxE=cE.getContext('2d');");
+  html += F("const validE=quarters.filter(k=>k!==null);");
+  html += F("if(validE.length>0){");
+  html += F("const epexVals=validE.map(k=>k[3]);");
+  html += F("const minE=Math.min(...epexVals);const maxE=Math.max(...epexVals);");
+  html += F("const rangeE=(maxE-minE)||0.001;");
+  html += F("const barWidthE=cE.width/quarters.length;");
+  html += F("const zeroY=cE.height-((0-minE)/rangeE)*cE.height;");
+  html += F("if(cheapestStart>=0){ctxE.fillStyle='") + String(CHEAPEST_BLOCK_COLOR) + F("';ctxE.globalAlpha=0.18;");
+  html += F("ctxE.fillRect(cheapestStart*barWidthE,0,cheapestQuarters*barWidthE,cE.height);ctxE.globalAlpha=1;}");
+  html += F("quarters.forEach((k,i)=>{if(k===null)return;");
+  html += F("const yVal=cE.height-((k[3]-minE)/rangeE)*cE.height;");
+  html += F("const y=Math.min(yVal,zeroY);const h=Math.max(1,Math.abs(zeroY-yVal));");
+  html += F("ctxE.fillStyle=k[1];ctxE.globalAlpha=0.80;");
+  html += F("ctxE.fillRect(i*barWidthE,y,barWidthE-1,h);ctxE.globalAlpha=1;");
+  html += F("if(i===currentQuarter){ctxE.strokeStyle='#000';ctxE.lineWidth=2;");
+  html += F("ctxE.strokeRect(i*barWidthE,y,barWidthE-1,h);}");
+  html += F("});");
+  html += F("ctxE.strokeStyle='#999';ctxE.lineWidth=1;ctxE.beginPath();");
+  html += F("ctxE.moveTo(0,zeroY);ctxE.lineTo(cE.width,zeroY);ctxE.stroke();");
+  html += F("ctxE.fillStyle='#888';ctxE.font='11px Arial';ctxE.fillText('0',2,zeroY-2);");
+  html += F("}else{ctxE.fillText('") + t(F("Nog geen prijsdata beschikbaar"), F("No price data available yet")) + F("',10,60);}");
+  html += F("</script>");
 
-  html += "<p style='color:#888;font-size:12px;margin-top:8px;'>" + t(
-    "Kale beursprijs excl. btw, per kwartier. De nullijn is zichtbaar zodat negatieve prijzen onder de as uitsteken.",
-    "Raw exchange price excl. VAT, per quarter-hour. The zero line is shown so negative prices extend below the axis."
-  ) + "</p>";
+  // Hover/tap tooltip for both charts — purely client-side: the browser
+  // already has the full 'quarters' array (sent once with the page), so
+  // reading a value on hover costs the ESP nothing extra per interaction.
+  // Touching/hovering EITHER chart shows both tooltips at that quarter (a
+  // linked crosshair), each pinned near the TOP of its OWN chart — not at
+  // the cursor/finger position — so a touch tooltip is never hidden under
+  // the finger that triggered it. 'field' picks which value from a
+  // quarters[] entry to show: 0 = consumer price (top chart), 3 = raw EPEX
+  // price excl. VAT (bottom chart).
+  html += F("<script>");
+  html += F("const tipTop=document.getElementById('tipTop');const tipBottom=document.getElementById('tipBottom');");
+  html += F("function quarterAt(canvas,clientX){");
+  html += F("const r=canvas.getBoundingClientRect();const bw=canvas.width/quarters.length;");
+  html += F("const x=(clientX-r.left)*(canvas.width/r.width);");
+  html += F("return Math.max(0,Math.min(quarters.length-1,Math.floor(x/bw)));}");
+  html += F("function placeTip(tip,canvas,i,field){");
+  html += F("const k=quarters[i];if(!k){tip.style.display='none';return;}");
+  html += F("const hh=String(Math.floor(i/4)).padStart(2,'0');const mm=String((i%4)*15).padStart(2,'0');");
+  html += F("tip.textContent=hh+':'+mm+'  '+k[field].toFixed(1)+' ct/kWh';");
+  html += F("tip.style.display='block';");
+  html += F("const r=canvas.getBoundingClientRect();const bw=canvas.width/quarters.length;");
+  html += F("const xCenter=r.left+(i+0.5)*bw*(r.width/canvas.width);");
+  html += F("let left=xCenter-tip.offsetWidth/2;");
+  html += F("left=Math.max(4,Math.min(left,window.innerWidth-tip.offsetWidth-4));");
+  html += F("tip.style.left=left+'px';tip.style.top=(r.top+6)+'px';}");
+  html += F("function showBoth(canvas,clientX){const i=quarterAt(canvas,clientX);");
+  html += F("placeTip(tipTop,c,i,0);placeTip(tipBottom,cE,i,3);}");
+  html += F("function hideBoth(){tipTop.style.display='none';tipBottom.style.display='none';}");
+  html += F("[c,cE].forEach(function(canvas){");
+  html += F("canvas.addEventListener('mousemove',function(e){showBoth(canvas,e.clientX);});");
+  html += F("canvas.addEventListener('mouseleave',hideBoth);");
+  html += F("canvas.addEventListener('touchstart',function(e){showBoth(canvas,e.touches[0].clientX);e.preventDefault();},{passive:false});");
+  html += F("canvas.addEventListener('touchmove',function(e){showBoth(canvas,e.touches[0].clientX);e.preventDefault();},{passive:false});");
+  html += F("canvas.addEventListener('touchend',hideBoth);");
+  html += F("});");
+  html += F("</script>");
 
-  html += "</body></html>";
+  html += F("<p style='color:#888;font-size:12px;margin-top:8px;'>") + t(
+    F("Kale beursprijs excl. btw, per kwartier."),
+    F("Raw exchange price excl. VAT, per quarter-hour.")
+  ) + F("</p>");
+
+  html += F("</body></html>");
   return html;
 }
 
 // ---- About page: condensed — how the LEDs/zones work, plus links to the
 // full README and PHILOSOPHY docs on GitHub for background reading ----
 static String htmlAboutPage() {
-  String html = htmlHeaderAndNav(t("uitleg", "about"), "about");
+  String html = htmlHeaderAndNav(t(F("uitleg"), F("about")), F("about"));
 
-  html += "<p><b>" + t("LED-indicatie voor dynamische stroomprijzen", "LED indicator for dynamic electricity prices") + "</b></p>";
-  html += "<p>" + t(
-    "De software stuurt een rode en een groene LED aan op een klein kastje met een ESP8266 "
+  html += F("<p><b>") + t(F("LED-indicatie voor dynamische stroomprijzen"), F("LED indicator for dynamic electricity prices")) + F("</b></p>");
+  html += F("<p>") + t(
+    F("De software stuurt een rode en een groene LED aan op een klein kastje met een ESP8266 "
     "of ESP32. De leds geven in één oogopslag aan of het op dat moment gunstig is om "
-    "elektriciteit te gebruiken bij een dynamisch energiecontract.",
-    "This firmware drives a red and a green LED on a small box with an ESP8266 or ESP32. "
+    "elektriciteit te gebruiken bij een dynamisch energiecontract."),
+    F("This firmware drives a red and a green LED on a small box with an ESP8266 or ESP32. "
     "The LEDs show at a glance whether it's currently a good moment to use electricity on a "
-    "dynamic energy contract."
-  ) + "</p>";
+    "dynamic energy contract.")
+  ) + F("</p>");
 
-  html += "<p><b>" + t("Betekenis van de LED's", "What the LEDs mean") + "</b></p><ul>";
-  html += "<li>" + t("Groen: gunstig moment; gebruik gerust stroom.", "Green: favorable moment; feel free to use electricity.") + "</li>";
-  html += "<li>" + t("Rood: ongunstig moment; stel groot verbruik liever uit.", "Red: unfavorable moment; better to postpone heavy usage.") + "</li>";
-  html += "<li>" + t("Groen en rood tegelijk: geen duidelijk voor- of nadeel; gebruik stroom zoals gewoonlijk.", "Green and red together: no clear advantage or disadvantage; use electricity as usual.") + "</li>";
-  html += "<li>" + t("Knipperend groen: extra voordelig moment (zeer lage of negatieve prijs).", "Blinking green: an extra favorable moment (very low or negative price).") + "</li>";
-  html += "<li>" + t("Knipperend rood: het duurste moment van de dag; verbruik bij voorkeur uitstellen.", "Blinking red: the most expensive moment of the day; postpone usage if possible.") + "</li>";
-  html += "</ul>";
+  html += F("<p><b>") + t(F("Betekenis van de LED's"), F("What the LEDs mean")) + F("</b></p><ul>");
+  html += F("<li>") + t(F("Groen: gunstig moment; gebruik gerust stroom."), F("Green: favorable moment; feel free to use electricity.")) + F("</li>");
+  html += F("<li>") + t(F("Rood: ongunstig moment; stel groot verbruik liever uit."), F("Red: unfavorable moment; better to postpone heavy usage.")) + F("</li>");
+  html += F("<li>") + t(F("Groen en rood tegelijk: geen duidelijk voor- of nadeel; gebruik stroom zoals gewoonlijk."), F("Green and red together: no clear advantage or disadvantage; use electricity as usual.")) + F("</li>");
+  html += F("<li>") + t(F("Knipperend groen: extra voordelig moment (zeer lage of negatieve prijs)."), F("Blinking green: an extra favorable moment (very low or negative price).")) + F("</li>");
+  html += F("<li>") + t(F("Knipperend rood: het duurste moment van de dag; verbruik bij voorkeur uitstellen."), F("Blinking red: the most expensive moment of the day; postpone usage if possible.")) + F("</li>");
+  html += F("</ul>");
 
-  html += "<p><b>" + t("Instelbare prijsgebieden", "Configurable price zones") + "</b></p>";
-  html += "<p>" + t(
-    "De vier grenzen (Negatief/Laag/Midden/Hoog) die bepalen wanneer een prijs 'gunstig' of "
+  html += F("<p><b>") + t(F("Instelbare prijsgebieden"), F("Configurable price zones")) + F("</b></p>");
+  html += F("<p>") + t(
+    F("De vier grenzen (Negatief/Laag/Midden/Hoog) die bepalen wanneer een prijs 'gunstig' of "
     "'ongunstig' is, stel je zelf in op de Instellingen-pagina. De kleuren in de grafiek "
-    "volgen dezelfde grenzen als de LED's.",
-    "The four thresholds (Negative/Low/Mid/High) that decide when a price counts as "
+    "volgen dezelfde grenzen als de LED's."),
+    F("The four thresholds (Negative/Low/Mid/High) that decide when a price counts as "
     "'favorable' or 'unfavorable' are set on the Settings page. The chart colors follow the "
-    "same thresholds as the LEDs."
-  ) + "</p>";
+    "same thresholds as the LEDs.")
+  ) + F("</p>");
 
-  html += "<p><b>" + t("Zonnestroom-override", "Solar feed-in override") + "</b></p>";
-  html += "<p>" + t(
-    "Ook wanneer de stroomprijs normaal 'rood' zou zijn, kan de groene LED toch gaan branden "
+  html += F("<p><b>") + t(F("Zonnestroom-override"), F("Solar feed-in override")) + F("</b></p>");
+  html += F("<p>") + t(
+    F("Ook wanneer de stroomprijs normaal 'rood' zou zijn, kan de groene LED toch gaan branden "
     "als je zonnepanelen op dat moment voldoende stroom terugleveren (gemeten via de "
     "P1-meter). Deze override werkt alleen in situaties waarin normaal de rode LED zou "
-    "branden; bij groen verandert er niets.",
-    "Even when the price would normally be 'red', the green LED can still light up if your "
+    "branden; bij groen verandert er niets."),
+    F("Even when the price would normally be 'red', the green LED can still light up if your "
     "solar panels are feeding back enough power at that moment (measured via the P1 meter). "
     "This override only applies where the red LED would otherwise be lit; nothing changes "
-    "when it's already green."
-  ) + "</p>";
+    "when it's already green.")
+  ) + F("</p>");
 
-  html += "<p><b>" + t("Hardware-aansluiting", "Hardware wiring") + "</b></p>";
-  html += "<p><u>ESP8266</u></p><ul>";
-  html += "<li>" + t("Rode LED: D6 (GPIO12)", "Red LED: D6 (GPIO12)") + "</li>";
-  html += "<li>" + t("Groene LED: D7 (GPIO13)", "Green LED: D7 (GPIO13)") + "</li>";
-  html += "</ul>";
-  html += "<p><u>ESP32</u></p><ul>";
-  html += "<li>" + t("Rode LED: GPIO25", "Red LED: GPIO25") + "</li>";
-  html += "<li>" + t("Groene LED: GPIO26", "Green LED: GPIO26") + "</li>";
-  html += "</ul>";
+  html += F("<p><b>") + t(F("Goedkoopste blok in de grafiek"), F("Cheapest block in the chart")) + F("</b></p>");
+  html += F("<p>") + t(
+    F("Op de Grafiek-pagina wordt het goedkoopste blok van dit aantal uren groen gemarkeerd. "
+    "Instelbaar op de Instellingen-pagina (0 = uit). Alleen in de grafiek, geen effect op de LED's."),
+    F("On the Chart page, the cheapest block of this many hours is highlighted in green. "
+    "Configurable on the Settings page (0 = off). Chart only, no effect on the LEDs.")
+  ) + F("</p>");
 
-  html += "<p><b>" + t("Meer lezen", "Further reading") + "</b></p>";
-  html += "<p>" + t("Volledige achtergrond en filosofie van dit project:", "Full background and philosophy of this project:") + "</p>";
-  html += "<ul>";
-  html += "<li><a href='https://github.com/Poppinkpop/ESP_dynamic_prices_led_display/blob/main/README.md' target='_blank'>README.md</a></li>";
-  html += "<li><a href='https://github.com/Poppinkpop/ESP_dynamic_prices_led_display/blob/main/PHILOSOPHY.md' target='_blank'>PHILOSOPHY.md</a></li>";
-  html += "</ul>";
+  html += F("<p><b>") + t(F("Hardware-aansluiting"), F("Hardware wiring")) + F("</b></p>");
+  html += F("<p><u>ESP8266</u></p><ul>");
+  html += F("<li>") + t(F("Rode LED: D6 (GPIO12)"), F("Red LED: D6 (GPIO12)")) + F("</li>");
+  html += F("<li>") + t(F("Groene LED: D7 (GPIO13)"), F("Green LED: D7 (GPIO13)")) + F("</li>");
+  html += F("</ul>");
+  html += F("<p><u>ESP32</u></p><ul>");
+  html += F("<li>") + t(F("Rode LED: GPIO25"), F("Red LED: GPIO25")) + F("</li>");
+  html += F("<li>") + t(F("Groene LED: GPIO26"), F("Green LED: GPIO26")) + F("</li>");
+  html += F("</ul>");
 
-  html += "</body></html>";
+  html += F("<p><b>") + t(F("Meer lezen"), F("Further reading")) + F("</b></p>");
+  html += F("<p>") + t(F("Volledige achtergrond en filosofie van dit project:"), F("Full background and philosophy of this project:")) + F("</p>");
+  html += F("<ul>");
+  html += F("<li><a href='https://github.com/Poppinkpop/ESP_dynamic_prices_led_display/blob/main/README.md' target='_blank'>README.md</a></li>");
+  html += F("<li><a href='https://github.com/Poppinkpop/ESP_dynamic_prices_led_display/blob/main/PHILOSOPHY.md' target='_blank'>PHILOSOPHY.md</a></li>");
+  html += F("</ul>");
+
+  html += F("</body></html>");
   return html;
 }
 
@@ -285,85 +390,94 @@ static String htmlAboutPage() {
 // zone-color legend, and the EPEX bidding zone chooser (shown in both NL
 // and EN — see CLAUDE.md, one shared config field regardless of UI language) ----
 static String htmlSettingsPage() {
-  String html = htmlHeaderAndNav(t("instellingen", "settings"), "settings");
+  String html = htmlHeaderAndNav(t(F("instellingen"), F("settings")), F("settings"));
 
-  html += "<form method='POST' action='/settings'>";
+  html += F("<form method='POST' action='/settings'>");
 
-  html += "<fieldset><legend>" + t("Taal / Language", "Language / Taal") + "</legend>";
-  html += "<div class='row'><label>" + t("Taal", "Language") + "</label>";
-  html += "<select name='ui_language' onchange='this.form.submit()'>";
-  html += String("<option value='nl'") + (!isEnglish() ? " selected" : "") + ">Nederlands</option>";
-  html += String("<option value='en'") + (isEnglish() ? " selected" : "") + ">English</option>";
-  html += "</select></div>";
-  html += "</fieldset>";
+  html += F("<fieldset><legend>") + t(F("Taal / Language"), F("Language / Taal")) + F("</legend>");
+  html += F("<div class='row'><label>") + t(F("Taal"), F("Language")) + F("</label>");
+  html += F("<select name='ui_language' onchange='this.form.submit()'>");
+  html += String(F("<option value='nl'")) + (!isEnglish() ? F(" selected") : F("")) + F(">Nederlands</option>");
+  html += String(F("<option value='en'")) + (isEnglish() ? F(" selected") : F("")) + F(">English</option>");
+  html += F("</select></div>");
+  html += F("</fieldset>");
 
-  html += "<fieldset><legend>" + t("Prijsgebieden (ct/kWh, consumentenprijs)", "Price zones (ct/kWh, consumer price)") + "</legend>";
-  html += "<p style='font-size:13px;color:#555;margin:4px 0 8px 0;'>" + t(
-    "Kleurcode: Negatief en Laag = groen &middot; Midden = oranje &middot; Hoog en Zeer hoog = rood.",
-    "Color code: Negative and Low = green &middot; Mid = orange &middot; High and Very high = red."
-  ) + "</p>";
-  html += "<div class='row'><label><span class='swatch' style='background:" + String(zoneColor(ZONE_NEGATIVE)) + "'></span>" +
-          t("Negatief (onder dit)", "Negative (below this)") + "</label>";
-  html += "<input name='threshold_negative' type='number' step='0.1' value='" + String(config.threshold_negative, 1) + "'></div>";
-  html += "<div class='row'><label><span class='swatch' style='background:" + String(zoneColor(ZONE_LOW)) + "'></span>" +
-          t("Laag (t/m dit)", "Low (up to this)") + "</label>";
-  html += "<input name='threshold_low' type='number' step='0.1' value='" + String(config.threshold_low, 1) + "'></div>";
-  html += "<div class='row'><label><span class='swatch' style='background:" + String(zoneColor(ZONE_MID)) + "'></span>" +
-          t("Midden (t/m dit)", "Mid (up to this)") + "</label>";
-  html += "<input name='threshold_mid' type='number' step='0.1' value='" + String(config.threshold_mid, 1) + "'></div>";
-  html += "<div class='row'><label><span class='swatch' style='background:" + String(zoneColor(ZONE_HIGH)) + "'></span>" +
-          t("Hoog (t/m dit; erboven Zeer hoog)", "High (up to this; above is Very high)") + "</label>";
-  html += "<input name='threshold_high' type='number' step='0.1' value='" + String(config.threshold_high, 1) + "'></div>";
-  html += "</fieldset>";
+  html += F("<fieldset><legend>") + t(F("Prijsgebieden (ct/kWh, consumentenprijs)"), F("Price zones (ct/kWh, consumer price)")) + F("</legend>");
+  html += F("<p style='font-size:13px;color:#555;margin:4px 0 8px 0;'>") + t(
+    F("Kleurcode: Negatief en Laag = groen &middot; Midden = oranje &middot; Hoog en Zeer hoog = rood."),
+    F("Color code: Negative and Low = green &middot; Mid = orange &middot; High and Very high = red.")
+  ) + F("</p>");
+  html += F("<div class='row'><label><span class='swatch' style='background:") + String(zoneColor(ZONE_NEGATIVE)) + F("'></span>") +
+          t(F("Negatief (onder dit)"), F("Negative (below this)")) + F("</label>");
+  html += F("<input name='threshold_negative' type='number' step='0.1' value='") + String(config.threshold_negative, 1) + F("'></div>");
+  html += F("<div class='row'><label><span class='swatch' style='background:") + String(zoneColor(ZONE_LOW)) + F("'></span>") +
+          t(F("Laag (t/m dit)"), F("Low (up to this)")) + F("</label>");
+  html += F("<input name='threshold_low' type='number' step='0.1' value='") + String(config.threshold_low, 1) + F("'></div>");
+  html += F("<div class='row'><label><span class='swatch' style='background:") + String(zoneColor(ZONE_MID)) + F("'></span>") +
+          t(F("Midden (t/m dit)"), F("Mid (up to this)")) + F("</label>");
+  html += F("<input name='threshold_mid' type='number' step='0.1' value='") + String(config.threshold_mid, 1) + F("'></div>");
+  html += F("<div class='row'><label><span class='swatch' style='background:") + String(zoneColor(ZONE_HIGH)) + F("'></span>") +
+          t(F("Hoog (t/m dit; erboven Zeer hoog)"), F("High (up to this; above is Very high)")) + F("</label>");
+  html += F("<input name='threshold_high' type='number' step='0.1' value='") + String(config.threshold_high, 1) + F("'></div>");
+  html += F("</fieldset>");
 
-  html += "<fieldset><legend>" + t("Prijsopbouw (consumentenprijs in ct/kWh)", "Price breakdown (consumer price in ct/kWh)") + "</legend>";
+  html += F("<fieldset><legend>") + t(F("Prijsopbouw (consumentenprijs in ct/kWh)"), F("Price breakdown (consumer price in ct/kWh)")) + F("</legend>");
   if (!isEnglish()) {
-    html += "<p style='font-size:13px;color:#555;margin:4px 0 8px 0;'>Standaardwaarden zijn Nederlandse 2025-tarieven "
-            "(21% btw, energiebelasting incl. btw). Pas aan naar jouw eigen contract/land.</p>";
+    html += F("<p style='font-size:13px;color:#555;margin:4px 0 8px 0;'>Standaardwaarden zijn Nederlandse 2025-tarieven "
+            "(21% btw, energiebelasting incl. btw). Pas aan naar jouw eigen contract/land.</p>");
   } else {
-    html += "<p style='font-size:13px;color:#555;margin:4px 0 8px 0;'>Defaults ship with Dutch 2025 rates "
-            "(21% VAT, energy tax incl. VAT). Adjust these to match your own contract/country.</p>";
+    html += F("<p style='font-size:13px;color:#555;margin:4px 0 8px 0;'>Defaults ship with Dutch 2025 rates "
+            "(21% VAT, energy tax incl. VAT). Adjust these to match your own contract/country.</p>");
   }
-  html += "<div class='row'><label>" + t("EPEX-prijs + btw (automatisch)", "Exchange price + VAT (automatic)") + "</label>";
-  html += "<input value='" + t("automatisch", "automatic") + "' disabled style='color:#888;background:#f0f0f0;'></div>";
-  html += "<div class='row'><label>" + t("Btw-percentage", "VAT percentage") + "</label>";
-  html += "<input name='vat_percent' type='number' step='0.1' value='" + String(config.vat_percent, 1) + "'></div>";
-  html += "<div class='row'><label>" + t("Leverancierstoeslag (incl. btw)", "Supplier surcharge (VAT included)") + "</label>";
-  html += "<input name='surcharge_ct' type='number' step='0.1' value='" + String(config.surcharge_ct, 1) + "'></div>";
-  html += "<div class='row'><label>" + t("Energiebelasting (incl. btw)", "Energy tax (VAT included)") + "</label>";
-  html += "<input name='energy_tax_ct' type='number' step='0.1' value='" + String(config.energy_tax_ct, 1) + "'></div>";
-  html += "</fieldset>";
+  html += F("<div class='row'><label>") + t(F("EPEX-prijs + btw (automatisch)"), F("Exchange price + VAT (automatic)")) + F("</label>");
+  html += F("<input value='") + t(F("automatisch"), F("automatic")) + F("' disabled style='color:#888;background:#f0f0f0;'></div>");
+  html += F("<div class='row'><label>") + t(F("Btw-percentage"), F("VAT percentage")) + F("</label>");
+  html += F("<input name='vat_percent' type='number' step='0.1' value='") + String(config.vat_percent, 1) + F("'></div>");
+  html += F("<div class='row'><label>") + t(F("Leverancierstoeslag (incl. btw)"), F("Supplier surcharge (VAT included)")) + F("</label>");
+  html += F("<input name='surcharge_ct' type='number' step='0.1' value='") + String(config.surcharge_ct, 1) + F("'></div>");
+  html += F("<div class='row'><label>") + t(F("Energiebelasting (incl. btw)"), F("Energy tax (VAT included)")) + F("</label>");
+  html += F("<input name='energy_tax_ct' type='number' step='0.1' value='") + String(config.energy_tax_ct, 1) + F("'></div>");
+  html += F("</fieldset>");
 
-  html += "<fieldset><legend>" + t("Zonnestroom-override", "Solar feed-in override") + "</legend>";
-  html += "<div class='row'><label>" + t("Grens teruglevering (Watt)", "Feed-in threshold (Watt)") + "</label>";
-  html += "<input name='solar_feedin_threshold_watt' type='number' step='1' value='" + String((int)config.solar_feedin_threshold_watt) + "'></div>";
-  html += "</fieldset>";
+  html += F("<fieldset><legend>") + t(F("Zonnestroom-override"), F("Solar feed-in override")) + F("</legend>");
+  html += F("<div class='row'><label>") + t(F("Grens teruglevering (Watt)"), F("Feed-in threshold (Watt)")) + F("</label>");
+  html += F("<input name='solar_feedin_threshold_watt' type='number' step='1' value='") + String((int)config.solar_feedin_threshold_watt) + F("'></div>");
+  html += F("</fieldset>");
 
-  html += "<fieldset><legend>" + t("Regio", "Region") + "</legend>";
+  html += F("<fieldset><legend>") + t(F("Grafiek"), F("Chart")) + F("</legend>");
+  html += F("<div class='row'><label>") + t(F("Aantal goedkoopste uren tonen"), F("Number of cheapest hours to show")) + F("</label>");
+  html += F("<input name='cheapest_hours_count' type='number' min='0' max='23' step='1' value='") + String(config.cheapest_hours_count) + F("'></div>");
+  html += F("<p style='font-size:12px;color:#888;margin:4px 0 0 0;'>") + t(
+    F("Markeert in de grafiek het aaneengesloten blok van zoveel uur met de laagste gemiddelde prijs van de dag — bijvoorbeeld handig om te zien wanneer de wasmachine het voordeligst kan draaien. Op 0 zetten schakelt de markering uit."),
+    F("Highlights the contiguous block of this many hours with the lowest average price of the day in the chart — handy to see, for example, the cheapest time to run the washing machine. Set to 0 to turn the marking off.")
+  ) + F("</p>");
+  html += F("</fieldset>");
+
+  html += F("<fieldset><legend>") + t(F("Regio"), F("Region")) + F("</legend>");
   {
     // Shown in both NL and EN — it's one shared config.bidding_zone field
     // regardless of which language you set it from (KIS: no per-language
     // duplication). Previously EN-only, which confusingly let a zone change
     // made in English silently affect the Dutch UI too — see CLAUDE.md.
-    html += "<div class='row'><label>" + t("EPEX-prijsgebied", "EPEX bidding zone") + "</label>";
-    html += "<select name='bidding_zone'>";
-    struct { const char* code; const char* labelNl; const char* labelEn; } zones[] = {
-      {"NL", "Nederland (NL)", "Netherlands (NL)"},
-      {"BE", "België (BE)", "Belgium (BE)"},
-      {"DE-LU", "Duitsland/Luxemburg (DE-LU)", "Germany/Luxembourg (DE-LU)"},
-      {"FR", "Frankrijk (FR)", "France (FR)"},
-      {"AT", "Oostenrijk (AT)", "Austria (AT)"},
-      {"DK1", "Denemarken West (DK1)", "Denmark West (DK1)"},
-      {"DK2", "Denemarken Oost (DK2)", "Denmark East (DK2)"},
+    html += F("<div class='row'><label>") + t(F("EPEX-prijsgebied"), F("EPEX bidding zone")) + F("</label>");
+    html += F("<select name='bidding_zone'>");
+    struct { const char* code; const __FlashStringHelper* labelNl; const __FlashStringHelper* labelEn; } zones[] = {
+      {"NL", F("Nederland (NL)"), F("Netherlands (NL)")},
+      {"BE", F("België (BE)"), F("Belgium (BE)")},
+      {"DE-LU", F("Duitsland/Luxemburg (DE-LU)"), F("Germany/Luxembourg (DE-LU)")},
+      {"FR", F("Frankrijk (FR)"), F("France (FR)")},
+      {"AT", F("Oostenrijk (AT)"), F("Austria (AT)")},
+      {"DK1", F("Denemarken West (DK1)"), F("Denmark West (DK1)")},
+      {"DK2", F("Denemarken Oost (DK2)"), F("Denmark East (DK2)")},
     };
     for (auto &zone : zones) {
-      html += String("<option value='") + zone.code + "'" + (strcmp(config.bidding_zone, zone.code) == 0 ? " selected" : "") + ">" + t(zone.labelNl, zone.labelEn) + "</option>";
+      html += String(F("<option value='")) + zone.code + F("'") + (strcmp(config.bidding_zone, zone.code) == 0 ? F(" selected") : F("")) + F(">") + t(zone.labelNl, zone.labelEn) + F("</option>");
     }
-    html += "</select></div>";
-    html += "<p style='font-size:12px;color:#888;margin:4px 0 0 0;'>" + t(
-      "Alleen EPEX-prijsgebieden — zie de energy-charts.info API voor de volledige lijst als jouw gebied er niet bij staat.",
-      "EPEX bidding zones only — see the energy-charts.info API for the full zone list if yours isn't in the dropdown."
-    ) + "</p>";
+    html += F("</select></div>");
+    html += F("<p style='font-size:12px;color:#888;margin:4px 0 0 0;'>") + t(
+      F("Alleen EPEX-prijsgebieden — zie de energy-charts.info API voor de volledige lijst als jouw gebied er niet bij staat."),
+      F("EPEX bidding zones only — see the energy-charts.info API for the full zone list if yours isn't in the dropdown.")
+    ) + F("</p>");
   }
   {
     // Named presets instead of a raw POSIX TZ string — much friendlier, and
@@ -373,63 +487,63 @@ static String htmlSettingsPage() {
     // just pick the first option; the others are here for when non-EPEX or
     // future zones are added. "Custom" reveals a raw-string field for edge
     // cases, without needing a firmware update to support a new region.
-    struct { const char* value; const char* labelNl; const char* labelEn; } tzPresets[] = {
-      {"CET-1CEST,M3.5.0,M10.5.0/3", "Midden-Europa (CET/CEST) — Amsterdam, Berlijn, Parijs, Brussel, Wenen, Kopenhagen", "Central Europe (CET/CEST) — Amsterdam, Berlin, Paris, Brussels, Vienna, Copenhagen"},
-      {"GMT0BST,M3.5.0/1,M10.5.0",   "West-Europa (GMT/BST) — Londen, Lissabon, Dublin", "Western Europe (GMT/BST) — London, Lisbon, Dublin"},
-      {"EET-2EEST,M3.5.0/3,M10.5.0/4","Oost-Europa (EET/EEST) — Helsinki, Athene, Boekarest", "Eastern Europe (EET/EEST) — Helsinki, Athens, Bucharest"},
-      {"UTC0", "UTC (geen zomertijd)", "UTC (no daylight saving)"},
+    struct { const char* value; const __FlashStringHelper* labelNl; const __FlashStringHelper* labelEn; } tzPresets[] = {
+      {"CET-1CEST,M3.5.0,M10.5.0/3", F("Midden-Europa (CET/CEST) — Amsterdam, Berlijn, Parijs, Brussel, Wenen, Kopenhagen"), F("Central Europe (CET/CEST) — Amsterdam, Berlin, Paris, Brussels, Vienna, Copenhagen")},
+      {"GMT0BST,M3.5.0/1,M10.5.0",   F("West-Europa (GMT/BST) — Londen, Lissabon, Dublin"), F("Western Europe (GMT/BST) — London, Lisbon, Dublin")},
+      {"EET-2EEST,M3.5.0/3,M10.5.0/4",F("Oost-Europa (EET/EEST) — Helsinki, Athene, Boekarest"), F("Eastern Europe (EET/EEST) — Helsinki, Athens, Bucharest")},
+      {"UTC0", F("UTC (geen zomertijd)"), F("UTC (no daylight saving)")},
     };
     bool matchesPreset = false;
-    html += "<div class='row'><label>" + t("Tijdzone", "Timezone") + "</label>";
-    html += "<select id='tz_preset' onchange=\"document.getElementById('timezone').value=this.value=='custom'?'':this.value;document.getElementById('tz_custom_row').style.display=this.value=='custom'?'flex':'none';\">";
+    html += F("<div class='row'><label>") + t(F("Tijdzone"), F("Timezone")) + F("</label>");
+    html += F("<select id='tz_preset' onchange=\"document.getElementById('timezone').value=this.value=='custom'?'':this.value;document.getElementById('tz_custom_row').style.display=this.value=='custom'?'flex':'none';\">");
     for (auto &preset : tzPresets) {
       bool selected = strcmp(config.timezone, preset.value) == 0;
       if (selected) matchesPreset = true;
-      html += String("<option value='") + preset.value + "'" + (selected ? " selected" : "") + ">" + t(preset.labelNl, preset.labelEn) + "</option>";
+      html += String(F("<option value='")) + preset.value + F("'") + (selected ? F(" selected") : F("")) + F(">") + t(preset.labelNl, preset.labelEn) + F("</option>");
     }
-    html += String("<option value='custom'") + (!matchesPreset ? " selected" : "") + ">" + t("Aangepast (geavanceerd)", "Custom (advanced)") + "</option>";
-    html += "</select></div>";
-    html += "<div class='row' id='tz_custom_row' style='display:" + String(matchesPreset ? "none" : "flex") + "'>";
-    html += "<label>" + t("Eigen POSIX TZ-string", "Custom POSIX TZ string") + "</label>";
-    html += "<input id='timezone' name='timezone' value='" + String(config.timezone) + "'></div>";
+    html += String(F("<option value='custom'")) + (!matchesPreset ? F(" selected") : F("")) + F(">") + t(F("Aangepast (geavanceerd)"), F("Custom (advanced)")) + F("</option>");
+    html += F("</select></div>");
+    html += F("<div class='row' id='tz_custom_row' style='display:") + String(matchesPreset ? F("none") : F("flex")) + F("'>");
+    html += F("<label>") + t(F("Eigen POSIX TZ-string"), F("Custom POSIX TZ string")) + F("</label>");
+    html += F("<input id='timezone' name='timezone' value='") + String(config.timezone) + F("'></div>");
   }
-  html += "</fieldset>";
+  html += F("</fieldset>");
 
-  html += "<fieldset><legend>MQTT</legend>";
-  html += "<div class='row'><label>" + t("Broker", "Broker") + "</label>";
-  html += "<input name='mqtt_broker' value='" + String(config.mqtt_broker) + "'></div>";
-  html += "<div class='row'><label>" + t("Poort", "Port") + "</label>";
-  html += "<input name='mqtt_port' type='number' value='" + String(config.mqtt_port) + "'></div>";
-  html += "<div class='row'><label>" + t("P1-topic (Domoticz-uitvoer)", "P1 topic (Domoticz output)") + "</label>";
-  html += "<input name='mqtt_topic_p1' value='" + String(config.mqtt_topic_p1) + "'></div>";
-  html += "<p style='font-size:12px;color:#888;margin:4px 0 8px 0;'>" + t(
-    "Dit topic wordt alleen gelezen (invoer voor de zonnestroom-override), niet door de ESP gepubliceerd.",
-    "This topic is only read (input for the solar feed-in override), not published by the ESP."
-  ) + "</p>";
-  html += "<p style='font-size:13px;font-weight:bold;margin:10px 0 4px 0;'>" + t("Wat de ESP zelf publiceert:", "What the ESP itself publishes:") + "</p>";
-  html += "<p style='font-size:12px;color:#555;margin:0 0 8px 0;'>" + t(
-    "Automatisch en 'retained' (Home Assistant/Domoticz MQTT Discovery — geen instelling nodig):",
-    "Automatic and retained (Home Assistant/Domoticz MQTT Discovery — no setting needed):"
-  ) + "</p>";
-  html += "<ul style='font-size:12px;color:#555;margin:0 0 8px 0;padding-left:18px;'>";
-  html += "<li><code>esp_led/price/state</code> — " + t("huidige consumentenprijs (ct/kWh)", "current consumer price (ct/kWh)") + "</li>";
-  html += "<li><code>esp_led/price/zone</code> — " + t("huidig prijsgebied (bijv. zone_low, zone_high)", "current price zone (e.g. zone_low, zone_high)") + "</li>";
-  html += "</ul>";
-  html += "<p style='font-size:12px;color:#888;margin:0;'>" + t(
-    "Deze twee topics zijn beschikbaar om af te nemen door andere systemen (bijv. Home Assistant of Domoticz) — er is geen apart topic in te stellen.",
-    "These two topics are available for other systems (e.g. Home Assistant or Domoticz) to consume — there is no separate topic to configure."
-  ) + "</p>";
-  html += "</fieldset>";
+  html += F("<fieldset><legend>MQTT</legend>");
+  html += F("<div class='row'><label>") + t(F("Broker"), F("Broker")) + F("</label>");
+  html += F("<input name='mqtt_broker' value='") + String(config.mqtt_broker) + F("'></div>");
+  html += F("<div class='row'><label>") + t(F("Poort"), F("Port")) + F("</label>");
+  html += F("<input name='mqtt_port' type='number' value='") + String(config.mqtt_port) + F("'></div>");
+  html += F("<div class='row'><label>") + t(F("P1-topic (Domoticz-uitvoer)"), F("P1 topic (Domoticz output)")) + F("</label>");
+  html += F("<input name='mqtt_topic_p1' value='") + String(config.mqtt_topic_p1) + F("'></div>");
+  html += F("<p style='font-size:12px;color:#888;margin:4px 0 8px 0;'>") + t(
+    F("Dit topic wordt alleen gelezen (invoer voor de zonnestroom-override), niet door de ESP gepubliceerd."),
+    F("This topic is only read (input for the solar feed-in override), not published by the ESP.")
+  ) + F("</p>");
+  html += F("<p style='font-size:13px;font-weight:bold;margin:10px 0 4px 0;'>") + t(F("Wat de ESP zelf publiceert:"), F("What the ESP itself publishes:")) + F("</p>");
+  html += F("<p style='font-size:12px;color:#555;margin:0 0 8px 0;'>") + t(
+    F("Automatisch en 'retained' (Home Assistant/Domoticz MQTT Discovery — geen instelling nodig):"),
+    F("Automatic and retained (Home Assistant/Domoticz MQTT Discovery — no setting needed):")
+  ) + F("</p>");
+  html += F("<ul style='font-size:12px;color:#555;margin:0 0 8px 0;padding-left:18px;'>");
+  html += F("<li><code>esp_led/price/state</code> — ") + t(F("huidige consumentenprijs (ct/kWh)"), F("current consumer price (ct/kWh)")) + F("</li>");
+  html += F("<li><code>esp_led/price/zone</code> — ") + t(F("huidig prijsgebied (bijv. zone_low, zone_high)"), F("current price zone (e.g. zone_low, zone_high)")) + F("</li>");
+  html += F("</ul>");
+  html += F("<p style='font-size:12px;color:#888;margin:0;'>") + t(
+    F("Deze twee topics zijn beschikbaar om af te nemen door andere systemen (bijv. Home Assistant of Domoticz) — er is geen apart topic in te stellen."),
+    F("These two topics are available for other systems (e.g. Home Assistant or Domoticz) to consume — there is no separate topic to configure.")
+  ) + F("</p>");
+  html += F("</fieldset>");
 
-  html += "<button type='submit'>" + t("Opslaan", "Save") + "</button>";
-  html += "</form>";
+  html += F("<button type='submit'>") + t(F("Opslaan"), F("Save")) + F("</button>");
+  html += F("</form>");
 
-  html += "<p style='color:#888;font-size:12px;margin-top:16px;'>" + t(
-    "Vastrechtkosten en de teruggave energiebelasting blijven buiten beschouwing.",
-    "A fixed standing charge and any energy-tax rebate are not included."
-  ) + "</p>";
+  html += F("<p style='color:#888;font-size:12px;margin-top:16px;'>") + t(
+    F("Vastrechtkosten en de teruggave energiebelasting blijven buiten beschouwing."),
+    F("A fixed standing charge and any energy-tax rebate are not included.")
+  ) + F("</p>");
 
-  html += "</body></html>";
+  html += F("</body></html>");
   return html;
 }
 
@@ -439,48 +553,48 @@ static String htmlDebugPage() {
   struct tm now;
   bool haveTime = timeAvailable(now);
 
-  String html = htmlHeaderAndNav("debug", "debug");
+  String html = htmlHeaderAndNav(F("debug"), F("debug"));
 
-  html += "<div class='status'>";
-  html += t("IP-adres: ", "IP address: ") + WiFi.localIP().toString() + " (" + String(HOSTNAME) + ".local)<br>";
-  html += t("Tijd gesynchroniseerd (NTP): ", "Time synchronized (NTP): ") + "<b>" + String(haveTime ? t("JA","YES") : t("NEE","NO")) + "</b><br>";
-  html += "MQTT: <b>" + String(mqttClient.connected() ? t("VERBONDEN","CONNECTED") : t("NIET VERBONDEN","NOT CONNECTED")) + "</b> (" +
-          String(config.mqtt_broker) + ":" + String(config.mqtt_port) + ")<br>";
-  html += t("P1-data ontvangen: ", "P1 data received: ") + "<b>" + String(p1DataReceived ? t("JA","YES") : t("NEE","NO")) + "</b>";
-  if (p1DataReceived) html += t(" (laatste teruglevering: ", " (last feed-in: ") + String(feedInWatt, 0) + " W)";
-  html += "<br>";
-  html += t("Vrij heap: ", "Free heap: ") + String((unsigned)ESP.getFreeHeap()) + " bytes<br>";
-  html += t("Uptime: ", "Uptime: ") + String(millis() / 1000) + " s<br>";
-  html += t("Alles in orde: ", "All systems ready: ") + "<b>" + String(allSystemsReady() ? t("JA","YES") : t("NOG NIET","NOT YET")) + "</b><br>";
-  html += t("Opeenvolgende mislukte ophaalpogingen: ", "Consecutive failed fetch attempts: ") + "<b>" + String(consecutiveFailures) + "</b><br>";
-  html += t("Uitgebreide logging: ", "Verbose logging: ") + "<b>" + String(verboseLoggingActive ? t("AAN","ON") : t("UIT","OFF")) + "</b>";
-  html += "</div>";
+  html += F("<div class='status'>");
+  html += t(F("IP-adres: "), F("IP address: ")) + WiFi.localIP().toString() + F(" (") + String(HOSTNAME) + F(".local)<br>");
+  html += t(F("Tijd gesynchroniseerd (NTP): "), F("Time synchronized (NTP): ")) + F("<b>") + String(haveTime ? t(F("JA"),F("YES")) : t(F("NEE"),F("NO"))) + F("</b><br>");
+  html += F("MQTT: <b>") + String(mqttClient.connected() ? t(F("VERBONDEN"),F("CONNECTED")) : t(F("NIET VERBONDEN"),F("NOT CONNECTED"))) + F("</b> (") +
+          String(config.mqtt_broker) + F(":") + String(config.mqtt_port) + F(")<br>");
+  html += t(F("P1-data ontvangen: "), F("P1 data received: ")) + F("<b>") + String(p1DataReceived ? t(F("JA"),F("YES")) : t(F("NEE"),F("NO"))) + F("</b>");
+  if (p1DataReceived) html += t(F(" (laatste teruglevering: "), F(" (last feed-in: ")) + String(feedInWatt, 0) + F(" W)");
+  html += F("<br>");
+  html += t(F("Vrij heap: "), F("Free heap: ")) + String((unsigned)ESP.getFreeHeap()) + F(" bytes<br>");
+  html += t(F("Uptime: "), F("Uptime: ")) + String(millis() / 1000) + F(" s<br>");
+  html += t(F("Alles in orde: "), F("All systems ready: ")) + F("<b>") + String(allSystemsReady() ? t(F("JA"),F("YES")) : t(F("NOG NIET"),F("NOT YET"))) + F("</b><br>");
+  html += t(F("Opeenvolgende mislukte ophaalpogingen: "), F("Consecutive failed fetch attempts: ")) + F("<b>") + String(consecutiveFailures) + F("</b><br>");
+  html += t(F("Uitgebreide logging: "), F("Verbose logging: ")) + F("<b>") + String(verboseLoggingActive ? t(F("AAN"),F("ON")) : t(F("UIT"),F("OFF"))) + F("</b>");
+  html += F("</div>");
 
-  html += "<form method='POST' action='/debug/verbose_logging' style='display:inline-block;'>";
-  html += "<input type='hidden' name='action' value='" + String(verboseLoggingActive ? "off" : "on") + "'>";
-  html += "<button type='submit'>" + t("Uitgebreide logging ", "Verbose logging ") + String(verboseLoggingActive ? t("uitzetten","off") : t("aanzetten","on")) + "</button>";
-  html += "</form>";
+  html += F("<form method='POST' action='/debug/verbose_logging' style='display:inline-block;'>");
+  html += F("<input type='hidden' name='action' value='") + String(verboseLoggingActive ? F("off") : F("on")) + F("'>");
+  html += F("<button type='submit'>") + t(F("Uitgebreide logging "), F("Verbose logging ")) + String(verboseLoggingActive ? t(F("uitzetten"),F("off")) : t(F("aanzetten"),F("on"))) + F("</button>");
+  html += F("</form>");
 
-  html += "<p style='font-weight:bold;margin-top:14px;'>" + t("Opstartlog (vanaf WiFi-verbinding):", "Startup log (from WiFi connection):") + "</p>";
-  html += "<pre style='background:#222;color:#0f0;padding:10px;border-radius:6px;font-size:12px;";
-  html += "overflow-x:auto;white-space:pre-wrap;'>" + debugLog + "</pre>";
+  html += F("<p style='font-weight:bold;margin-top:14px;'>") + t(F("Opstartlog (vanaf WiFi-verbinding):"), F("Startup log (from WiFi connection):")) + F("</p>");
+  html += F("<pre style='background:#222;color:#0f0;padding:10px;border-radius:6px;font-size:12px;");
+  html += F("overflow-x:auto;white-space:pre-wrap;'>") + debugLog + F("</pre>");
 
   if (verboseLoggingActive || debugLogVerbose.length() > 0) {
-    html += "<p style='font-weight:bold;margin-top:14px;'>" + t("Uitgebreide log (HTTP-statusregel, headers, heap):", "Verbose log (HTTP status line, headers, heap):") + "</p>";
-    html += "<pre style='background:#222;color:#0af;padding:10px;border-radius:6px;font-size:12px;";
-    html += "overflow-x:auto;white-space:pre-wrap;'>" + debugLogVerbose + "</pre>";
+    html += F("<p style='font-weight:bold;margin-top:14px;'>") + t(F("Uitgebreide log (HTTP-statusregel, headers, heap):"), F("Verbose log (HTTP status line, headers, heap):")) + F("</p>");
+    html += F("<pre style='background:#222;color:#0af;padding:10px;border-radius:6px;font-size:12px;");
+    html += F("overflow-x:auto;white-space:pre-wrap;'>") + debugLogVerbose + F("</pre>");
   }
 
-  html += "<form method='POST' action='/debug/restart' onsubmit=\"return confirm('" + t("ESP nu herstarten?", "Restart the ESP now?") + "');\">";
-  html += "<button type='submit' style='background:#e53935;color:#fff;border:none;'>" + t("Herstart ESP", "Restart ESP") + "</button>";
-  html += "</form>";
+  html += F("<form method='POST' action='/debug/restart' onsubmit=\"return confirm('") + t(F("ESP nu herstarten?"), F("Restart the ESP now?")) + F("');\">");
+  html += F("<button type='submit' style='background:#e53935;color:#fff;border:none;'>") + t(F("Herstart ESP"), F("Restart ESP")) + F("</button>");
+  html += F("</form>");
 
-  html += "<p style='color:#888;font-size:12px;'>" + t(
-    "Deze pagina is de standaard-startpagina totdat tijd, MQTT en P1-data allemaal in orde zijn — daarna is dat de Grafiek-pagina.",
-    "This page is the default start page until time, MQTT and P1 data are all ready — after that it's the Chart page."
-  ) + "</p>";
+  html += F("<p style='color:#888;font-size:12px;'>") + t(
+    F("Deze pagina is de standaard-startpagina totdat tijd, MQTT en P1-data allemaal in orde zijn — daarna is dat de Grafiek-pagina."),
+    F("This page is the default start page until time, MQTT and P1 data are all ready — after that it's the Chart page.")
+  ) + F("</p>");
 
-  html += "</body></html>";
+  html += F("</body></html>");
   return html;
 }
 
@@ -506,7 +620,7 @@ static void handleDebug() {
 
 static void handleDebugRestart() {
   webServer.send(200, "text/html",
-    "<html><body><p>" + t("ESP herstart nu...", "Restarting ESP now...") + "</p></body></html>");
+    "<html><body><p>" + t(F("ESP herstart nu..."), F("Restarting ESP now...")) + "</p></body></html>");
   delay(500);  // give the response a chance to be sent before restarting
   ESP.restart();
 }
@@ -536,6 +650,10 @@ static void handleSettingsSave() {
   if (webServer.hasArg("threshold_mid"))      config.threshold_mid      = webServer.arg("threshold_mid").toFloat();
   if (webServer.hasArg("threshold_high"))     config.threshold_high     = webServer.arg("threshold_high").toFloat();
   if (webServer.hasArg("solar_feedin_threshold_watt")) config.solar_feedin_threshold_watt = webServer.arg("solar_feedin_threshold_watt").toFloat();
+  if (webServer.hasArg("cheapest_hours_count")) {
+    int hours = webServer.arg("cheapest_hours_count").toInt();
+    config.cheapest_hours_count = (uint8_t)constrain(hours, 0, 23);
+  }
 
   if (webServer.hasArg("vat_percent"))   config.vat_percent   = webServer.arg("vat_percent").toFloat();
   if (webServer.hasArg("surcharge_ct"))  config.surcharge_ct  = webServer.arg("surcharge_ct").toFloat();

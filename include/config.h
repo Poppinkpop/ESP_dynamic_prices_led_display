@@ -27,6 +27,9 @@ struct Config {
 
   float solar_feedin_threshold_watt = 1250.0f;  // from this feed-in power upward: green minimum "on" (no hysteresis)
 
+  // ---- Chart: cheapest contiguous block ----
+  uint8_t cheapest_hours_count = 3;  // length (hours) of the cheapest contiguous block highlighted in the chart; 0 = off
+
   // ---- Generic price breakdown (was Dutch-tax-specific; now generic with a
   // Dutch-default note shown in the Settings page for NL users) ----
   float vat_percent   = 21.0f;    // VAT/BTW percentage applied to the raw exchange price
