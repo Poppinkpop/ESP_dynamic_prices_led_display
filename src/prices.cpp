@@ -29,9 +29,24 @@ bool fetchPrices(const String &date, float *target) {
   // Known ESP8266/BearSSL memory fix: by default BearSSL reserves ~16KB per
   // direction for TLS buffers, which under memory pressure (WebServer + MQTT
   // + JSON already active) can cause connect() to fail before we even talk to
-  // the server. Smaller buffers (1KB/1KB here) work fine for this kind of API
-  // response and use far less RAM.
-  client->setBufferSizes(1024, 1024);
+  // the server. Smaller buffers use far less RAM.
+  //
+  // BUT: the receive buffer must hold one complete TLS record. 1KB only works
+  // if the server agrees to send records of max 1KB (Max Fragment Length
+  // Negotiation, MFLN). Since Oct 2026 energy-charts.info does not: it sends
+  // the headers in a small record and the whole JSON body (1.9-3.6KB) in one
+  // record, so with 1KB the headers arrived ("200 OK") but the body could not
+  // be decrypted -> "JSON parse error: EmptyInput". So: probe MFLN first; if the
+  // server supports it keep 1KB/1KB, otherwise 6KB receive / 512B send — room
+  // for the current responses (max ~3.8KB on a DST day) and still far below
+  // BearSSL's ~17KB default that caused the connect() failures.
+  bool mfln = BearSSL::WiFiClientSecure::probeMaxFragmentLength("api.energy-charts.info", 443, 1024);
+  if (mfln) {
+    client->setBufferSizes(1024, 1024);
+  } else {
+    client->setBufferSizes(6144, 512);
+  }
+  debugLogVerboseAdd(String("TLS buffers: ") + (mfln ? "1KB/1KB (server supports MFLN)" : "6KB/512B (server has no MFLN)"));
 #endif
 
   // day+1 as 'end' — the API then returns exactly that one day
