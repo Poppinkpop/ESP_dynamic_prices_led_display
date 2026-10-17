@@ -43,6 +43,14 @@ The numbers themselves are not the important part.
 The important part is that the LEDs translate complex pricing data into
 an intuitive signal that the entire household can understand.
 
+A good example is the "cheapest hours" highlight in the graph: it marks
+the best window to run something like the washing machine or an EV
+charger. That is genuinely useful information, but it stays out of the
+LEDs on purpose. Two signals competing for the same two colors would
+undermine the one thing the LEDs are good at — answering a single
+question at a glance. The graph is where that kind of planning belongs;
+the LEDs keep doing what they already do well.
+
 ## Less thinking, better decisions
 
 One design goal was to reduce cognitive load.

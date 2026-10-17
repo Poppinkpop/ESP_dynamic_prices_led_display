@@ -41,9 +41,9 @@ Domoticz plugin to run.
 
 | Tab | Path | What's there |
 | --- | --- | --- |
-| Chart | `/` (default once ready) | Day chart: each bar shows the raw exchange price incl. VAT (intense, bottom) and the surcharge + energy tax on top of it (subtle, upper part), colored by price zone. Date/time header, hour axis, today's low/high/current price. |
-| About | `/about` | How the LEDs and price zones work, the solar-export override, hardware wiring, and links to [PHILOSOPHY.md](PHILOSOPHY.md) for the full background. |
-| Settings | `/settings` | Language (NL/EN), price zone thresholds (with a color legend), price breakdown, solar-export threshold, region (EPEX bidding zone — shown in the English UI — and timezone), MQTT broker settings. |
+| Chart | `/` (default once ready) | Two stacked day charts: consumer price incl. VAT (each bar split into raw exchange price, bottom/intense, and surcharge + energy tax on top, subtle) and raw EPEX price excl. VAT (with a visible zero line, since it dips negative more often). Both colored by price zone. The cheapest contiguous block of hours (length configurable in Settings) is highlighted in green on both charts; the current quarter is outlined in black. Hover or tap either chart for that quarter-hour's exact price — shown on both charts at once. Date/time header, hour axis every 3h, today's low/high/current price, auto-refreshes every 30s. |
+| About | `/about` | How the LEDs and price zones work, the solar-export override, the cheapest-block chart highlight, hardware wiring, and links to [PHILOSOPHY.md](PHILOSOPHY.md) for the full background. |
+| Settings | `/settings` | Language (NL/EN), price zone thresholds (with a color legend), price breakdown, solar-export threshold, cheapest-hours chart highlight length, region (EPEX bidding zone — shown in the English UI — and timezone), MQTT broker settings. |
 | Debug | `/debug` (default until ready) | Live status (WiFi/NTP/MQTT/P1), free heap, uptime, a running startup log, an on-demand verbose log, and a restart button. |
 
 ## MQTT output
