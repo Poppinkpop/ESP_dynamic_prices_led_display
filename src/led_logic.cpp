@@ -8,7 +8,7 @@
 bool redOn = false, greenOn = false;
 bool redBlink = false, greenBlink = false;
 static unsigned long lastBlinkToggle = 0;
-static const unsigned long BLINK_INTERVAL_MS = 1500;  // slow blink, as agreed
+static const unsigned long BLINK_INTERVAL_MS = 1000;  // was 1500; a bit faster (27-12-2026)
 static bool blinkState = false;
 
 bool fallbackMode = false;
@@ -70,10 +70,12 @@ void updateLeds() {
     currentPrice = pricesToday[quarterIndex(now)];
   }
 
-  fallbackMode = noTime || isnan(currentPrice);
+  // pricesToday may hold an older day's prices (kept for the Chart page when
+  // fetching fails). Those must never drive the zone colors or MQTT.
+  fallbackMode = noTime || isnan(currentPrice) || !pricesAreForToday(now);
 
   if (fallbackMode) {
-    // No WiFi/time/price data: both LEDs blink (agreed fallback behavior)
+    // No time, or no prices for today: both LEDs blink (agreed fallback behavior)
     redBlink = true;
     greenBlink = true;
     redOn = false;

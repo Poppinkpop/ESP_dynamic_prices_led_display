@@ -3,6 +3,7 @@
 #include "config.h"
 #include "debug_log.h"
 #include <ArduinoJson.h>
+#include <LittleFS.h>
 
 // ===================== FETCHING PRICES (energy-charts.info) =====================
 // energy-charts.info covers all EPEX bidding zones through the same API shape
@@ -13,6 +14,86 @@ float pricesToday[QUARTERS_PER_DAY];
 float pricesTomorrow[QUARTERS_PER_DAY];
 bool  tomorrowAvailable = false;
 String currentDate = "";
+static String tomorrowDate = "";  // "YYYY-MM-DD" of pricesTomorrow
+time_t lastFetchSuccess = 0;
+
+// ---- Last received prices in flash, so they also survive a restart ----
+// Written only after a successful fetch (normally once a day).
+static const char* PRICES_PATH = "/prices.bin";
+static const uint32_t PRICES_MAGIC = 0x50524331;  // "PRC1", change when the layout changes
+
+struct PricesHeader {
+  uint32_t magic;
+  uint32_t fetched;    // lastFetchSuccess
+  char today[12];      // currentDate
+  char tomorrow[12];   // tomorrowDate, empty = no 'tomorrow' data
+};
+
+static void clearPrices(float *target) {
+  for (int i = 0; i < QUARTERS_PER_DAY; i++) target[i] = NAN;
+}
+
+static void pricesSave() {
+  PricesHeader h = {};
+  h.magic = PRICES_MAGIC;
+  h.fetched = (uint32_t)lastFetchSuccess;
+  strlcpy(h.today, currentDate.c_str(), sizeof(h.today));
+  strlcpy(h.tomorrow, tomorrowAvailable ? tomorrowDate.c_str() : "", sizeof(h.tomorrow));
+
+  File f = LittleFS.open(PRICES_PATH, "w");
+  if (!f) {
+    debugLogAdd("ERROR: could not write " + String(PRICES_PATH));
+    return;
+  }
+  f.write((const uint8_t*)&h, sizeof(h));
+  f.write((const uint8_t*)pricesToday, sizeof(pricesToday));
+  f.write((const uint8_t*)pricesTomorrow, sizeof(pricesTomorrow));
+  f.close();
+}
+
+void pricesLoad() {
+  clearPrices(pricesToday);
+  clearPrices(pricesTomorrow);
+  if (!LittleFS.exists(PRICES_PATH)) return;
+  File f = LittleFS.open(PRICES_PATH, "r");
+  if (!f) return;
+
+  PricesHeader h = {};
+  bool ok = f.size() == sizeof(h) + sizeof(pricesToday) + sizeof(pricesTomorrow) &&
+            f.read((uint8_t*)&h, sizeof(h)) == (int)sizeof(h) && h.magic == PRICES_MAGIC &&
+            f.read((uint8_t*)pricesToday, sizeof(pricesToday)) == (int)sizeof(pricesToday) &&
+            f.read((uint8_t*)pricesTomorrow, sizeof(pricesTomorrow)) == (int)sizeof(pricesTomorrow);
+  f.close();
+  if (!ok) {  // incomplete or old layout: start empty
+    clearPrices(pricesToday);
+    clearPrices(pricesTomorrow);
+    debugLogAdd("Stored prices not usable, starting empty");
+    return;
+  }
+  h.today[sizeof(h.today) - 1] = '\0';
+  h.tomorrow[sizeof(h.tomorrow) - 1] = '\0';
+  currentDate = h.today;
+  tomorrowDate = h.tomorrow;
+  tomorrowAvailable = tomorrowDate.length() > 0;
+  lastFetchSuccess = (time_t)h.fetched;
+  debugLogAdd("Stored prices loaded, date " + currentDate);
+}
+
+bool pricesAreForToday(const struct tm &now) {
+  return currentDate == dateString(now);
+}
+
+void pricesRollover(const struct tm &now) {
+  // "<=" and not "==": after a long power cut 'tomorrow' may itself be in the
+  // past, but it is still the most recent data we have. ISO dates sort as text.
+  if (!tomorrowAvailable || !(tomorrowDate <= dateString(now))) return;
+  memcpy(pricesToday, pricesTomorrow, sizeof(pricesToday));
+  currentDate = tomorrowDate;
+  clearPrices(pricesTomorrow);
+  tomorrowDate = "";
+  tomorrowAvailable = false;
+  debugLogAdd("Rollover: 'tomorrow' data becomes 'today' (" + currentDate + ")");
+}
 
 unsigned long lastFetchAttempt = 0;
 const unsigned long FETCH_INTERVAL_MS = 15UL * 60UL * 1000UL;  // try every 15 min
@@ -149,6 +230,9 @@ bool fetchPrices(const String &date, float *target) {
     localtime_r(&sec, &itemTm);
     if (dateString(itemTm) != date) continue;  // edge point outside the requested day
     int idx = quarterIndex(itemTm);
+    // Clear the old day only now that there really is new data; every failure
+    // above leaves the last received prices untouched.
+    if (filledCount == 0) clearPrices(target);
     target[idx] = priceMwh / 1000.0f;  // EUR/MWh -> EUR/kWh
     filledCount++;
   }
@@ -188,29 +272,18 @@ void updatePrices() {
 
   String today = dateString(now);
 
-  // New day: clear pricesToday, or shift pricesTomorrow into pricesToday
-  if (currentDate != today) {
-    if (tomorrowAvailable) {
-      memcpy(pricesToday, pricesTomorrow, sizeof(pricesToday));
-      Serial.println("Midnight rollover: 'tomorrow' data becomes 'today'");
-      debugLogAdd("Midnight rollover to " + today + ": 'tomorrow' data becomes 'today'");
-    } else {
-      for (int i = 0; i < QUARTERS_PER_DAY; i++) pricesToday[i] = NAN;
-      debugLogAdd("Midnight rollover to " + today + ": no 'tomorrow' data ready, fetching fresh");
-    }
-    for (int i = 0; i < QUARTERS_PER_DAY; i++) pricesTomorrow[i] = NAN;
-    tomorrowAvailable = false;
-    currentDate = today;
-  }
-
-  // Today not (fully) available yet? Try to fetch it.
+  // Today not (fully) available yet? Try to fetch it. On failure pricesToday
+  // keeps the last received prices (currentDate tells which day they are from).
   // Track success/failure: repeated failure auto-escalates verbose logging
   // (see AUTO_VERBOSE_THRESHOLD), and recovery gets a clear line in the
   // normal log.
-  bool todayEmpty = isnan(pricesToday[quarterIndex(now)]);
+  bool todayEmpty = !pricesAreForToday(now) || isnan(pricesToday[quarterIndex(now)]);
   if (todayEmpty) {
     bool success = fetchPrices(today, pricesToday);
     if (success) {
+      currentDate = today;
+      lastFetchSuccess = time(nullptr);
+      pricesSave();
       if (consecutiveFailures > 0) {
         debugLogAdd("Data fetch recovered after " + String(consecutiveFailures) + " failed attempt(s)");
       }
@@ -234,14 +307,23 @@ void updatePrices() {
     String tomorrowStr = dateString(tomorrowTm);
     if (fetchPrices(tomorrowStr, pricesTomorrow)) {
       tomorrowAvailable = true;
+      tomorrowDate = tomorrowStr;
+      lastFetchSuccess = time(nullptr);
+      pricesSave();
     }
   }
 }
 
-void forceRefetchPrices() {
-  debugLogAdd("Forcing immediate price re-fetch after Settings save");
-  for (int i = 0; i < QUARTERS_PER_DAY; i++) pricesToday[i] = NAN;
-  for (int i = 0; i < QUARTERS_PER_DAY; i++) pricesTomorrow[i] = NAN;
-  tomorrowAvailable = false;
+void forceRefetchPrices(bool clearOld) {
+  if (clearOld) {
+    debugLogAdd("Zone/timezone changed: stored prices discarded, fetching again");
+    clearPrices(pricesToday);
+    clearPrices(pricesTomorrow);
+    currentDate = "";
+    tomorrowDate = "";
+    tomorrowAvailable = false;
+    lastFetchSuccess = 0;
+    LittleFS.remove(PRICES_PATH);
+  }
   lastFetchAttempt = 0;  // makes loop()'s fetch-due check true on the very next cycle
 }

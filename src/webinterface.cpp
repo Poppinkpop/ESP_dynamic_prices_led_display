@@ -68,6 +68,21 @@ static String quarterTimeString(int idx) {
   return String(buf);
 }
 
+// "YYYY-MM-DD" -> "DD-MM-YYYY"
+static String displayDate(const String &iso) {
+  return iso.substring(8, 10) + F("-") + iso.substring(5, 7) + F("-") + iso.substring(0, 4);
+}
+
+// Moment of the last successful price fetch, for the Chart and Debug pages.
+static String lastFetchString() {
+  if (lastFetchSuccess == 0) return t(F("nog niet"), F("not yet"));
+  struct tm tmFetch;
+  localtime_r(&lastFetchSuccess, &tmFetch);
+  char buf[20];
+  strftime(buf, sizeof(buf), "%d-%m-%Y %H:%M", &tmFetch);
+  return String(buf);
+}
+
 // Finds the cheapest contiguous block of config.cheapest_hours_count hours
 // (by consumer price, summed over its quarters) within today's prices.
 // Returns the block's start quarter-index, or -1 if the feature is off
@@ -97,6 +112,9 @@ static int cheapestBlockStart() {
 static String htmlChartPage() {
   struct tm now;
   bool haveTime = timeAvailable(now);
+  // Prices of an earlier day (fetching failed): show them, but without "now",
+  // the current-quarter marker and the cheapest block, which would be wrong.
+  bool pricesCurrent = haveTime && pricesAreForToday(now);
 
   String html = htmlHeaderAndNav(t(F("grafiek"), F("chart")), F("chart"));
   // Periodic reload keeps the current-quarter marker accurate on a screen
@@ -116,6 +134,13 @@ static String htmlChartPage() {
     html += F("<p style='font-weight:bold;margin:0 0 8px 0;'>") + String(dayName) + F(" ") + String(dateBuf) + F(", ") + String(timeBuf) + F("</p>");
   }
 
+  if (!pricesCurrent && currentDate.length() == 10) {
+    html += F("<p style='color:#e53935;font-weight:bold;margin:0 0 8px 0;'>") +
+            t(F("Geen prijzen van vandaag. Dit zijn de laatst ontvangen prijzen, van "),
+              F("No prices for today. These are the last received prices, from ")) + displayDate(currentDate) + F(".</p>");
+  }
+  html += F("<p style='color:#888;font-size:12px;margin:0 0 8px 0;'>") + t(F("Prijzen laatst opgehaald: "), F("Prices last fetched: ")) + lastFetchString() + F("</p>");
+
   html += F("<div id='tipTop' class='tooltip'></div><div id='tipBottom' class='tooltip'></div>");
 
   html += F("<p style='font-weight:bold;margin:0 0 4px 0;'>") + t(F("Consumentenprijs (incl. btw)"), F("Consumer price (incl. VAT)")) + F("</p>");
@@ -129,7 +154,7 @@ static String htmlChartPage() {
       if (isnan(minCt) || ct < minCt) minCt = ct;
       if (isnan(maxCt) || ct > maxCt) maxCt = ct;
     }
-    if (haveTime && !isnan(pricesToday[quarterIndex(now)])) {
+    if (pricesCurrent && !isnan(pricesToday[quarterIndex(now)])) {
       currentCt = consumerPriceCt(pricesToday[quarterIndex(now)]);
     }
     if (!isnan(minCt)) {
@@ -140,7 +165,7 @@ static String htmlChartPage() {
     }
   }
 
-  int cheapestStart = cheapestBlockStart();
+  int cheapestStart = pricesCurrent ? cheapestBlockStart() : -1;
   int cheapestWindowQuarters = config.cheapest_hours_count * 4;
   if (cheapestStart >= 0) {
     html += F("<p style='font-size:14px;margin:0 0 8px 0;'>") + t(F("Goedkoopste blok: "), F("Cheapest block: ")) +
@@ -166,7 +191,7 @@ static String htmlChartPage() {
     }
   }
   html += F("];");
-  html += F("const currentQuarter=") + String(haveTime ? quarterIndex(now) : -1) + F(";");
+  html += F("const currentQuarter=") + String(pricesCurrent ? quarterIndex(now) : -1) + F(";");
   html += F("const cheapestStart=") + String(cheapestStart) + F(";const cheapestQuarters=") + String(cheapestWindowQuarters) + F(";");
   html += F("const c=document.getElementById('chart');const ctx=c.getContext('2d');");
   html += F("const valid=quarters.filter(k=>k!==null);");
@@ -227,7 +252,7 @@ static String htmlChartPage() {
       if (isnan(minExVat) || exVat < minExVat) minExVat = exVat;
       if (isnan(maxExVat) || exVat > maxExVat) maxExVat = exVat;
     }
-    if (haveTime && !isnan(pricesToday[quarterIndex(now)])) {
+    if (pricesCurrent && !isnan(pricesToday[quarterIndex(now)])) {
       currentExVat = pricesToday[quarterIndex(now)] * 100.0f;
     }
     if (!isnan(minExVat)) {
@@ -333,6 +358,7 @@ static String htmlAboutPage() {
   html += F("<li>") + t(F("Groen en rood tegelijk: geen duidelijk voor- of nadeel; gebruik stroom zoals gewoonlijk."), F("Green and red together: no clear advantage or disadvantage; use electricity as usual.")) + F("</li>");
   html += F("<li>") + t(F("Knipperend groen: extra voordelig moment (zeer lage of negatieve prijs)."), F("Blinking green: an extra favorable moment (very low or negative price).")) + F("</li>");
   html += F("<li>") + t(F("Knipperend rood: het duurste moment van de dag; verbruik bij voorkeur uitstellen."), F("Blinking red: the most expensive moment of the day; postpone usage if possible.")) + F("</li>");
+  html += F("<li>") + t(F("Groen en rood knipperen samen: storing, er zijn geen prijzen van vandaag. De grafiek toont de laatst ontvangen prijzen."), F("Green and red blinking together: fault, there are no prices for today. The chart shows the last received prices.")) + F("</li>");
   html += F("</ul>");
 
   html += F("<p><b>") + t(F("Instelbare prijsgebieden"), F("Configurable price zones")) + F("</b></p>");
@@ -566,6 +592,7 @@ static String htmlDebugPage() {
   html += t(F("Vrij heap: "), F("Free heap: ")) + String((unsigned)ESP.getFreeHeap()) + F(" bytes<br>");
   html += t(F("Uptime: "), F("Uptime: ")) + String(millis() / 1000) + F(" s<br>");
   html += t(F("Alles in orde: "), F("All systems ready: ")) + F("<b>") + String(allSystemsReady() ? t(F("JA"),F("YES")) : t(F("NOG NIET"),F("NOT YET"))) + F("</b><br>");
+  html += t(F("Prijzen laatst opgehaald: "), F("Prices last fetched: ")) + F("<b>") + lastFetchString() + F("</b><br>");
   html += t(F("Opeenvolgende mislukte ophaalpogingen: "), F("Consecutive failed fetch attempts: ")) + F("<b>") + String(consecutiveFailures) + F("</b><br>");
   html += t(F("Uitgebreide logging: "), F("Verbose logging: ")) + F("<b>") + String(verboseLoggingActive ? t(F("AAN"),F("ON")) : t(F("UIT"),F("OFF"))) + F("</b>");
   html += F("</div>");
@@ -659,6 +686,10 @@ static void handleSettingsSave() {
   if (webServer.hasArg("surcharge_ct"))  config.surcharge_ct  = webServer.arg("surcharge_ct").toFloat();
   if (webServer.hasArg("energy_tax_ct")) config.energy_tax_ct = webServer.arg("energy_tax_ct").toFloat();
 
+  // Stored prices only become invalid if the zone or timezone really changes.
+  bool regionChanged = (webServer.hasArg("bidding_zone") && webServer.arg("bidding_zone") != config.bidding_zone) ||
+                       (webServer.hasArg("timezone") && webServer.arg("timezone") != config.timezone);
+
   // bidding_zone is now shown in both the NL and EN UI (one unified field,
   // no per-language duplication — see CLAUDE.md).
   if (webServer.hasArg("bidding_zone")) strlcpy(config.bidding_zone, webServer.arg("bidding_zone").c_str(), sizeof(config.bidding_zone));
@@ -672,7 +703,7 @@ static void handleSettingsSave() {
   if (webServer.hasArg("mqtt_topic_p1"))  strlcpy(config.mqtt_topic_p1, webServer.arg("mqtt_topic_p1").c_str(), sizeof(config.mqtt_topic_p1));
 
   configSave();
-  forceRefetchPrices();      // always re-fetch on save, so the chart reflects the current settings immediately
+  forceRefetchPrices(regionChanged);  // fetch missing prices right away; discard the old ones only if the region changed
   mqttClient.disconnect();   // force reconnect + resubscribe (and re-publish discovery) with any new settings
 
   webServer.sendHeader("Location", "/settings");

@@ -43,10 +43,7 @@ void setup() {
   }
   configLoad();
 
-  for (int i = 0; i < QUARTERS_PER_DAY; i++) {
-    pricesToday[i] = NAN;
-    pricesTomorrow[i] = NAN;
-  }
+  pricesLoad();  // last received prices from flash; empty (NAN) if there are none
 
   // ---- WiFi: hardcoded credentials, like the old, always-working ESP_LED
   // sketch. Deliberate choice after extensive testing: WiFiManager's
@@ -105,6 +102,9 @@ void loop() {
 #endif
   mqttConnect();
   mqttClient.loop();
+
+  struct tm rolloverTime;
+  if (timeAvailable(rolloverTime)) pricesRollover(rolloverTime);
 
   if (millis() - lastFetchAttempt > FETCH_INTERVAL_MS || lastFetchAttempt == 0) {
     struct tm timeCheck;

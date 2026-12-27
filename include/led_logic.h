@@ -9,7 +9,7 @@ enum Zone { ZONE_NEGATIVE, ZONE_LOW, ZONE_MID, ZONE_HIGH, ZONE_VERY_HIGH, ZONE_U
 extern bool redOn, greenOn;
 extern bool redBlink, greenBlink;
 
-// Fallback: no WiFi / no valid price data -> both LEDs blink.
+// Fallback: no time / no prices for today -> both LEDs blink.
 // Also read by mqtt_module (no MQTT publish while in fallback).
 extern bool fallbackMode;
 
