@@ -14,7 +14,8 @@ extern const unsigned long FETCH_INTERVAL_MS;
 
 // Fills 'target' (array of QUARTERS_PER_DAY floats, pre-set to NAN) with
 // quarter-hour prices (EUR/kWh) for the given day and the configured
-// bidding zone (config.bidding_zone). Returns true on success.
+// bidding zone (config.bidding_zone). Source: energy-charts.info; if that fails
+// Enever (only for zone NL and with ENEVER_TOKEN in secrets.h). True on success.
 bool fetchPrices(const String &date, float *target);
 
 // Fills missing quarters (NAN) with the last known value before them.

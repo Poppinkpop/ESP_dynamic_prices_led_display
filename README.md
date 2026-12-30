@@ -15,6 +15,8 @@ Domoticz plugin to run.
 - Fetches quarter-hour EPEX day-ahead prices from energy-charts.info over
   HTTPS, for a **configurable EPEX bidding zone** (default `NL`; any EPEX
   zone energy-charts.info supports can be entered).
+- Falls back to [Enever](https://enever.nl) when energy-charts.info fails
+  (zone `NL` only, needs a free token as `ENEVER_TOKEN` in `secrets.h`).
 - Calculates a consumer price per quarter hour: raw exchange price + a
   configurable VAT percentage + a configurable supplier surcharge + a
   configurable energy tax. Defaults ship as Dutch 2025 rates, with a note

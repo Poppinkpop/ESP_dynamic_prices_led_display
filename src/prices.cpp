@@ -2,10 +2,11 @@
 #include "platform.h"
 #include "config.h"
 #include "debug_log.h"
+#include "secrets.h"  // ENEVER_TOKEN (optional, see fetchEnever)
 #include <ArduinoJson.h>
 #include <LittleFS.h>
 
-// ===================== FETCHING PRICES (energy-charts.info) =====================
+// ===================== FETCHING PRICES (energy-charts.info, fallback Enever) =====================
 // energy-charts.info covers all EPEX bidding zones through the same API shape
 // (just a different `bzn` query parameter), which is why we only support EPEX
 // zones for now — see CLAUDE.md for the full scope decision.
@@ -98,7 +99,8 @@ void pricesRollover(const struct tm &now) {
 unsigned long lastFetchAttempt = 0;
 const unsigned long FETCH_INTERVAL_MS = 15UL * 60UL * 1000UL;  // try every 15 min
 
-bool fetchPrices(const String &date, float *target) {
+// PRIMARY source: energy-charts.info.
+static bool fetchEnergyCharts(const String &date, float *target) {
   debugLogAdd("Fetching prices for " + date + " (zone " + String(config.bidding_zone) + ") ...");
 #ifdef ESP8266
   std::unique_ptr<BearSSL::WiFiClientSecure> client(new BearSSL::WiFiClientSecure);
@@ -243,6 +245,142 @@ bool fetchPrices(const String &date, float *target) {
   if (filledCount > 0) fillGaps(target);
 
   return filledCount > 0;
+}
+
+// ---- FALLBACK source: Enever (enever.nl, API v3), Dutch prices only ----
+// Only used when energy-charts.info fails, same order as stroomtarieven.py on
+// the Pi. The free token allows 250 requests per month and is shared with the
+// Pi, so requests are limited: per day asked for (today/tomorrow) at most one
+// per hour, and at most ENEVER_MAX_PER_DAY per calendar day in total. A
+// successful fetch needs just one request.
+#ifdef ENEVER_TOKEN
+static const char* ENEVER_HOST = "enever.nl";
+static const unsigned long ENEVER_RETRY_MS = 55UL * 60UL * 1000UL;  // just under 1 hour: every 4th fetch round
+static const int ENEVER_MAX_PER_DAY = 6;                            // worst case 6 x 31 = 186 per month
+
+static bool eneverAllowed(const String &today, bool forToday) {
+  static String countDate = "";
+  static int count = 0;
+  static unsigned long lastTry[2] = {0, 0};  // [0] = tomorrow, [1] = today; 0 = not tried yet
+
+  if (countDate != today) {  // new day: start counting again
+    countDate = today;
+    count = 0;
+    lastTry[0] = lastTry[1] = 0;
+  }
+  unsigned long &last = lastTry[forToday ? 1 : 0];
+  if (count >= ENEVER_MAX_PER_DAY) {
+    debugLogAdd("Enever skipped: daily maximum reached");
+    return false;
+  }
+  if (last != 0 && millis() - last < ENEVER_RETRY_MS) {
+    debugLogAdd("Enever skipped: at most one request per hour");
+    return false;
+  }
+  last = millis();
+  count++;
+  return true;
+}
+
+static bool fetchEnever(const String &date, float *target) {
+  if (strcmp(config.bidding_zone, "NL") != 0) return false;  // Enever only has Dutch prices
+  struct tm now;
+  if (!timeAvailable(now)) return false;
+  String today = dateString(now);
+  bool forToday = (date == today);
+  if (!eneverAllowed(today, forToday)) return false;
+
+  debugLogAdd("Trying Enever as fallback for " + date + " ...");
+#ifdef ESP8266
+  std::unique_ptr<BearSSL::WiFiClientSecure> client(new BearSSL::WiFiClientSecure);
+  // Enever does support MFLN (measured 30-12-2026: records of max 1KB), so
+  // 1KB buffers are enough. Without MFLN its records are 8KB: too large here.
+  client->setBufferSizes(1024, 1024);
+#else
+  std::unique_ptr<WiFiClientSecure> client(new WiFiClientSecure);
+#endif
+  client->setInsecure();  // same deliberate choice as for energy-charts.info
+  WiFiClient *net = client.get();
+  if (!net->connect(ENEVER_HOST, 443)) {
+    debugLogAdd("ERROR: connecting to Enever failed (" + date + ")");
+    return false;
+  }
+  net->setTimeout(5000);
+
+  // HTTP/1.0 on purpose: with 1.1 the server sends "chunked", which puts chunk
+  // sizes in the middle of the JSON. Never log this request: it has the token.
+  net->print(String("GET /apiv3/") + (forToday ? "stroomprijs_vandaag.php" : "stroomprijs_morgen.php") +
+             "?token=" + ENEVER_TOKEN + "&resolution=15 HTTP/1.0\r\n" +
+             "Host: " + ENEVER_HOST + "\r\n" +
+             "Connection: close\r\n\r\n");
+
+  unsigned long start = millis();
+  while (net->connected() && !net->available()) {
+    if (millis() - start > 10000) {
+      debugLogAdd("ERROR: timeout waiting for Enever response (" + date + ")");
+      return false;
+    }
+    delay(10);
+  }
+  debugLogVerboseAdd("Enever HTTP status line: " + net->readStringUntil('\n'));
+
+  // On an error "data" is a text instead of a list, so this is not found.
+  if (!net->find("\"data\":[")) {
+    debugLogAdd("ERROR: no price data from Enever (" + date + ")");
+    return false;
+  }
+
+  // The response is ~56KB (prices of all suppliers), far more than fits in RAM.
+  // So read it one quarter hour at a time and keep only the date and the raw
+  // exchange price ("prijs", EUR/kWh excl. VAT: same basis as energy-charts).
+  JsonDocument filter;
+  filter["datum"] = true;
+  filter["prijs"] = true;
+
+  float fresh[QUARTERS_PER_DAY];  // separate, so a broken download leaves 'target' untouched
+  clearPrices(fresh);
+  int count = 0;
+  bool more = true;
+  while (more) {
+    JsonDocument item;
+    DeserializationError err = deserializeJson(item, *net, DeserializationOption::Filter(filter));
+    if (err) {
+      debugLogAdd("ERROR: Enever JSON parse error (" + date + "): " + String(err.c_str()));
+      return false;
+    }
+    const char *datum = item["datum"] | "";  // local time: "2026-12-30T00:15:00+01:00"
+    int hour, minute;
+    if (strncmp(datum, date.c_str(), 10) == 0 && sscanf(datum + 10, "T%d:%d", &hour, &minute) == 2 &&
+        hour >= 0 && hour < 24 && minute >= 0 && minute < 60 && !item["prijs"].isNull()) {
+      fresh[hour * 4 + minute / 15] = item["prijs"].as<float>();  // "prijs" is a text; as<float>() converts it
+      count++;
+    }
+    // Next is "," (another quarter follows) or "]" (end of the list).
+    char c = 0;
+    if (net->readBytes(&c, 1) != 1 || (c != ',' && c != ']')) {
+      debugLogAdd("ERROR: Enever response incomplete (" + date + ")");
+      return false;
+    }
+    more = (c == ',');
+    yield();
+  }
+  net->stop();
+
+  debugLogAdd("Enever prices " + date + ": " + String(count) + " points received");
+  if (count < 23) return false;  // 23 = hourly prices on the shortest day (DST)
+  fillGaps(fresh);
+  memcpy(target, fresh, sizeof(fresh));
+  return true;
+}
+#endif
+
+bool fetchPrices(const String &date, float *target) {
+  if (fetchEnergyCharts(date, target)) return true;
+#ifdef ENEVER_TOKEN
+  return fetchEnever(date, target);
+#else
+  return false;  // no Enever token in secrets.h: no fallback
+#endif
 }
 
 // Fills missing quarters (NAN) with the last known value before them. Covers

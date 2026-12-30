@@ -35,7 +35,7 @@ int quarterIndex(const struct tm &t) {
 }
 
 String dateString(const struct tm &t) {
-  char buf[16];
+  char buf[36];
   snprintf(buf, sizeof(buf), "%04d-%02d-%02d", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
   return String(buf);
 }
